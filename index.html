@@ -6,19 +6,24 @@
   <meta name="claude:search" content="Analyse statistique des matchs de football, comparée aux cotes Winamax : 16 championnats européens, les coupes et, pour information, quelques championnats secondaires. Pour chaque match : probabilités, contexte (arbitre, météo, classement), scénario le plus probable et grille des scores. Joueurs en forme et buteurs à surveiller, avec leurs chiffres. Quatre sélections par jour (confiance, combiné, fun et la pépite, pour le plaisir), la fiabilité mesurée sur cinq saisons et le bilan réel des sélections.">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#0d1826">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Foot Analyse">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="top">
     <div class="wrap top-row">
-      <a class="brand" href="#accueil" aria-label="Foot Analyse, accueil">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span class="brand-name">Foot Analyse</span>
-      </a>
+      <a class="brand" href="#accueil" aria-label="Foot Analyse, accueil">Foot Analyse</a>
+      <div class="status">
+        <span id="status-text" class="status-text" role="status"></span>
+        <button id="refresh" class="btn" type="button" hidden>Actualiser</button>
+      </div>
       <nav class="nav" aria-label="Rubriques">
         <a href="#accueil">Du jour</a>
         <a href="#matchs">Matchs</a>
@@ -26,10 +31,6 @@
         <a href="#bilan">Bilan</a>
         <a href="#fiabilite">Fiabilité</a>
       </nav>
-      <div class="status">
-        <span id="status-text" class="status-text" role="status"></span>
-        <button id="refresh" class="btn" type="button" hidden>Actualiser</button>
-      </div>
     </div>
   </header>
 
@@ -41,6 +42,7 @@
       <p>Jouer comporte des risques : endettement, isolement, dépendance. Pour être aidé, appelez le 09 74 75 13 13 (Joueurs Info Service, appel non surtaxé). Les jeux d’argent sont interdits aux mineurs.</p>
       <p class="muted">Sources principales : football-data.co.uk (résultats, tirs, xG, cotes du marché) et pages publiques de winamax.fr (cotes affichées). Météo : Open-Meteo.com (CC BY 4.0). La liste complète est sur la page Méthode. Site sans lien avec Winamax. Les cotes bougent : vérifiez-les avant de valider quoi que ce soit.</p>
       <p class="foot-links"><a href="#methode">Méthode et sources</a> <a href="#cotes">Où parier</a></p>
+      <div id="install" class="install" hidden></div>
     </div>
   </footer>
 

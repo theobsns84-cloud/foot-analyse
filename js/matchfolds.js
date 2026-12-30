@@ -2,7 +2,7 @@
 // One function per section. A block with nothing to say gives one quiet line: the reason written by the engine.
 
 import { contextItems, longRange } from './data.js';
-import { h, fmt, fold, more, note, outLink, oddChip, evBadge, returnWords, table, td, tdr } from './util.js';
+import { h, fmt, figureRow, fold, more, note, outLink, evBadge, returnWords, table, td, tdr } from './util.js';
 
 const NO_DATA = 'Non disponible dans cette analyse.';
 const rank = (n) => (n === 1 ? '1er' : `${n}ᵉ`);
@@ -112,9 +112,8 @@ export function countsFold(m) {
 }
 
 // ---------- long odds --------------------------------------------------------------------
-/** A bet at long odds: what it is, then its probability, its fair price and what it costs on average. */
-const longRow = ({ label, p, fairOdd, odd, words, past }) =>
-  h('li', { class: 'lo' }, h('span', { class: 'lo-main' }, h('b', null, label), h('span', null, `${fmt.p(p)} · cote juste ${fmt.odd(fairOdd)}`), words ? h('span', null, words) : null, past ? h('span', { class: 'sub' }, past) : null), odd == null ? h('span', { class: 'oddchip sm is-none' }, '–') : oddChip(odd, null, 'sm'));
+/** A bet at long odds: what it is, its probability and its price, then its fair price and what it costs on average. */
+const longRow = ({ label, p, fairOdd, odd, words, past }) => figureRow({ name: label, p, odd, lines: [h('span', null, `Cote juste ${fmt.odd(fairOdd)}`, words ? [' · ', words] : null), past ? h('span', null, past) : null] });
 
 const LONG_SHOWN = 8;
 
@@ -125,7 +124,7 @@ function longBets(m) {
   if (!list.length) return note(`Aucun pari de ce match à une cote de ${range} dans les cotes relevées.`);
   const shown = list.slice(0, LONG_SHOWN);
   return [
-    note(`Les ${shown.length > 1 ? `${shown.length} paris` : 'paris'} à une cote de ${range} qui font perdre le moins en moyenne${list.length > shown.length ? `, sur ${fmt.int(list.length)} ; les autres sont dans « Tous les paris »` : ''}. La pastille est la cote Winamax.`),
+    note(`Les ${shown.length > 1 ? `${shown.length} paris` : 'paris'} à une cote de ${range} qui font perdre le moins en moyenne${list.length > shown.length ? `, sur ${fmt.int(list.length)} ; les autres sont dans « Tous les paris »` : ''}. Le pourcentage est la probabilité, le chiffre à sa droite la cote Winamax.`),
     h('ul', { class: 'los' }, shown.map((s) => longRow({ label: s.label, p: s.pCond, fairOdd: s.fairOdd, odd: s.odd, words: s.ev > 0.001 ? [evBadge(s.ev, 1, s.evPrudent), ` ${returnWords(s.ev, s.evPrudent)}`] : returnWords(s.ev) }))),
     note('Presque tous ces paris sont perdus. La pépite du jour utilise la plus basse de nos estimations : ses chiffres peuvent être un peu inférieurs à ceux-ci.'),
   ];

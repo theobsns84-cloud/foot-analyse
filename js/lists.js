@@ -53,9 +53,9 @@ function betRow(s, kind) {
   return h(
     'a',
     { class: 'row', href: matchHash(s.matchId) },
-    h('span', { class: 'row-main' }, h('b', null, betName(s)), h('span', null, where(s))),
+    h('span', { class: 'row-main' }, h('b', null, betName(s)), h('span', { class: 'row-match' }, where(s))),
     h('span', { class: 'row-p' }, fmt.p(s.p)),
-    oddChip(s.odd, null, 'sm'),
+    oddChip(s.odd),
     h('span', { class: 'row-more' }, marks(s), s.returnText, kind === 'pepite' && s.fairOdd != null ? h('span', { class: 'nowrap' }, ' Cote juste : ', h('b', null, fairOdd(s.fairOdd))) : null),
   );
 }
@@ -68,8 +68,8 @@ function comboRow(c, ticket) {
     { class: 'row' },
     h('span', { class: 'row-main' }, h('b', null, `Combiné de ${c.legs.length} paris`)),
     h('span', { class: 'row-p' }, fmt.p(c.p)),
-    oddChip(c.odd, null, 'sm'),
-    h('ul', { class: 'row-legs' }, c.legs.map((l) => h('li', null, h('a', { href: matchHash(l.matchId) }, h('b', null, betName(l)), h('span', null, where(l)), h('span', null, `cote ${fmt.odd(l.odd)} · ${fmt.p(l.p)}`), marks(l))))),
+    oddChip(c.odd),
+    h('ul', { class: 'row-legs' }, c.legs.map((l) => h('li', null, h('a', { href: matchHash(l.matchId) }, h('b', null, betName(l)), h('span', { class: 'row-match' }, where(l)), h('span', null, `cote ${fmt.odd(l.odd)} · ${fmt.p(l.p)}`), marks(l))))),
     h('span', { class: 'row-more' }, c.returnText, shared ? ' Un de ses matchs est aussi dans le combiné du haut.' : null),
   );
 }
@@ -83,7 +83,7 @@ function betList(day, key, intro, order, failed) {
     rows.length
       ? h('div', { class: 'card rows' }, rows.map((x) => (key === 'combine' ? comboRow(x, day.picks.combine) : betRow(x, key))))
       : h('p', { class: 'card empty' }, failed ?? more.reasons?.[key] ?? 'Aucun autre pari de ce type ce jour-là.'),
-    note(rows.length ? 'Le pourcentage est la probabilité, la plus basse de nos estimations : la fiche du match peut en montrer une plus haute, donc une perte plus petite. La pastille est la cote Winamax. ' : null, readingNote(bets), more.note),
+    note(rows.length ? 'Le pourcentage est la probabilité, la plus basse de nos estimations : la fiche du match peut en montrer une plus haute, donc une perte plus petite. Le chiffre à droite du pourcentage est la cote Winamax. ' : null, readingNote(bets), more.note),
     bets.some(disagree) ? note('« Sources en désaccord » : notre modèle statistique seul s’écarte d’au moins 8 points.') : null,
   ];
 }

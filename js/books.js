@@ -29,7 +29,7 @@ export function booksFold(m) {
     'm-books',
     'Meilleures cotes',
     [
-      note(several ? 'Résultat 1N2 seulement. Sur fond jaune : la meilleure cote parmi les sites agréés en France.' : 'Résultat 1N2 seulement. Un seul site agréé en France a pu être lu : il n’y a rien à comparer.'),
+      note(several ? 'Résultat 1N2 seulement. En gras : la meilleure cote parmi les sites agréés en France.' : 'Résultat 1N2 seulement. Un seul site agréé en France a pu être lu : il n’y a rien à comparer.'),
       h('div', { class: 'table-wrap' }, table(['Site', { r: '1' }, { r: 'N' }, { r: '2' }, { r: 'Relevé à' }], [anj.map(row), others.length ? h('tr', { class: 'sep' }, h('td', { colspan: 5 }, 'Non accessibles en France — pour comparaison')) : null, others.map(row)].flat().filter(Boolean), { cls: 'compact' })),
       c && c.n > 1 ? note(`Moyenne des ${fmt.int(c.n)} sites, marge retirée : victoire ${m.home} ${fmt.p(c.h, 0)}, nul ${fmt.p(c.d, 0)}, victoire ${m.away} ${fmt.p(c.a, 0)}.`) : null,
       b.excluded?.length ? note(`Non retenus : ${b.excluded.map((x) => `${x.name} (${WHY[x.why] ?? 'cote inutilisable'})`).join(', ')}.`) : null,

@@ -108,13 +108,14 @@ function marketsTable(m) {
       'div',
       { class: 'table-wrap' },
       table(
-        ['Marché', 'Sélection', { r: 'Proba' }, { r: 'Cote juste' }, { r: 'Winamax' }, { r: 'Valeur' }, { r: 'Historique' }],
+        [{ t: 'Marché', cls: 'market' }, 'Sélection', { r: 'Proba' }, { r: 'Cote juste' }, { r: 'Winamax' }, { r: 'Valeur' }, { r: 'Historique' }],
         rows.map((s) =>
           h(
             'tr',
             null,
-            td(s.market, 'muted'),
-            td([s.label, s.push > 0 ? h('small', { class: 'muted' }, ` · remboursement dans ${fmt.pct(s.push)} des cas`) : null]),
+            // On a phone, the market is written over the bet instead of in its own column (styles.css): one of the two is shown.
+            td(s.market, 'market muted'),
+            td([h('small', { class: 'market-over' }, s.market), s.label, s.push > 0 ? h('small', { class: 'muted' }, ` · remboursement dans ${fmt.pct(s.push)} des cas`) : null]),
             tdr(fmt.p(s.pCond, 1)),
             tdr(fmt.odd(s.fairOdd)),
             tdr(fmt.odd(s.odd)),
@@ -215,7 +216,7 @@ export function renderMatch(id) {
   const x = m.winamax?.x12;
   const outcomes = [['h', '1', m.home], ['d', 'N', 'Match nul'], ['a', '2', m.away]];
   const fav = outcomes.reduce((best, [k]) => (p[k] > p[best] ? k : best), 'h');
-  const line = (k, s, prob) => (s ? h('div', { class: 'lk' }, h('span', { class: 'lk-k' }, k), h('span', { class: 'lk-v' }, s.label), h('span', { class: 'lk-p' }, fmt.p(prob ?? s.pCond ?? s.p)), s.odd ? oddChip(s.odd, null, 'sm') : h('span', { class: 'oddchip sm is-none' }, '–')) : null);
+  const line = (k, s, prob) => (s ? h('div', { class: 'lk' }, h('span', { class: 'lk-k' }, k), h('span', { class: 'lk-v' }, s.label), h('span', { class: 'lk-p' }, fmt.p(prob ?? s.pCond ?? s.p)), oddChip(s.odd || null)) : null);
   const priced = m.selections.filter((s) => s.odd !== null).length;
   const goals = m.expectedGoals;
   return h(
@@ -235,7 +236,7 @@ export function renderMatch(id) {
       { class: 'section' },
       h('h2', null, 'Le plus probable'),
       h('div', { class: 'card likely' }, line('Résultat', sc.result), line('Double chance', sc.doubleChance), line('Buts', sc.goals), line('Les 2 équipes marquent', sc.btts), sc.score ? line('Score exact', { label: fmt.score(sc.score.score) }, sc.score.p) : null),
-      note(goals ? `Buts attendus : ${m.home} ${fmt.num(goals.home)} · ${m.away} ${fmt.num(goals.away)}. ` : null, 'Le pourcentage est la probabilité, la pastille la cote Winamax.'),
+      note(goals ? `Buts attendus : ${m.home} ${fmt.num(goals.home)} · ${m.away} ${fmt.num(goals.away)}. ` : null, 'Le pourcentage est la probabilité, le chiffre à sa droite la cote Winamax.'),
     ),
     h(
       'div',

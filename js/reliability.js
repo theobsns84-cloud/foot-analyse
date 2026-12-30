@@ -6,28 +6,29 @@ import { LEAGUE_NAMES, findingsFold, leaguesFold, parametersFold, sharesText, so
 import { playersFinding } from './players.js';
 
 function calibrationChart(bins) {
-  const W = 640;
-  const H = 400;
-  const m = { l: 56, r: 20, t: 16, b: 46 };
+  // Drawn at the width of a phone, so that its text keeps the size written in the style sheet.
+  const W = 340;
+  const H = 330;
+  const m = { l: 50, r: 22, t: 32, b: 50 };
   const x = (v) => m.l + v * (W - m.l - m.r);
   const y = (v) => H - m.b - v * (H - m.t - m.b);
   const root = svg('svg', { class: 'chart', viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Probabilité annoncée comparée à la fréquence observée' });
   for (const t of [0, 0.25, 0.5, 0.75, 1]) {
-    root.append(svg('line', { class: t === 0 ? 'base' : 'grid', x1: x(0), x2: x(1), y1: y(t), y2: y(t) }), svg('text', { x: x(0) - 8, y: y(t) + 4, 'text-anchor': 'end' }, fmt.pct(t)), svg('text', { x: x(t), y: y(0) + 18, 'text-anchor': 'middle' }, fmt.pct(t)));
+    root.append(svg('line', { class: t === 0 ? 'base' : 'grid', x1: x(0), x2: x(1), y1: y(t), y2: y(t) }), svg('text', { x: x(0) - 8, y: y(t) + 5, 'text-anchor': 'end' }, fmt.pct(t)), svg('text', { x: x(t), y: y(0) + 20, 'text-anchor': 'middle' }, fmt.pct(t)));
   }
   const angle = (-Math.atan2(y(0) - y(1), x(1) - x(0)) * 180) / Math.PI;
   root.append(
     svg('line', { class: 'base', x1: x(0), x2: x(0), y1: y(0), y2: y(1) }),
     svg('line', { class: 'ideal', x1: x(0), y1: y(0), x2: x(1), y2: y(1) }),
-    svg('text', { x: x(0.3), y: y(0.3) - 24, 'text-anchor': 'middle', transform: `rotate(${angle} ${x(0.3)} ${y(0.3) - 24})` }, 'calibrage parfait'),
-    svg('text', { x: x(0.5), y: H - 6, 'text-anchor': 'middle' }, 'Probabilité annoncée'),
-    svg('text', { x: 14, y: y(0.5), 'text-anchor': 'middle', transform: `rotate(-90 14 ${y(0.5)})` }, 'Fréquence observée'),
+    svg('text', { x: x(0.3), y: y(0.3) - 26, 'text-anchor': 'middle', transform: `rotate(${angle} ${x(0.3)} ${y(0.3) - 26})` }, 'calibrage parfait'),
+    svg('text', { x: x(0.5), y: H - 5, 'text-anchor': 'middle' }, 'Probabilité annoncée'),
+    svg('text', { x: 0, y: 14 }, 'Fréquence observée'),
   );
   for (const b of bins) root.append(svg('line', { class: 'err', x1: x(b.meanP), x2: x(b.meanP), y1: y(Math.max(0, b.hitRate - 2 * b.se)), y2: y(Math.min(1, b.hitRate + 2 * b.se)) }));
   for (const b of bins) {
-    const hit = svg('circle', { class: 'hit', cx: x(b.meanP), cy: y(b.hitRate), r: 13, tabindex: 0, 'aria-label': `Annoncé ${fmt.pct(b.meanP, 1)}, observé ${fmt.pct(b.hitRate, 1)}, ${fmt.int(b.n)} cas` });
+    const hit = svg('circle', { class: 'hit', cx: x(b.meanP), cy: y(b.hitRate), r: 12, tabindex: 0, 'aria-label': `Annoncé ${fmt.pct(b.meanP, 1)}, observé ${fmt.pct(b.hitRate, 1)}, ${fmt.int(b.n)} cas` });
     bindTip(hit, () => [h('b', null, `Annoncé ${fmt.pct(b.meanP, 1)} → observé ${fmt.pct(b.hitRate, 1)}`), `${fmt.int(b.n)} sélections testées · écart ${fmt.signed(b.hitRate - b.meanP, 1).replace(' %', ' pt')}`]);
-    root.append(hit, svg('circle', { class: 'dot', cx: x(b.meanP), cy: y(b.hitRate), r: 5 }));
+    root.append(hit, svg('circle', { class: 'dot', cx: x(b.meanP), cy: y(b.hitRate), r: 4.5 }));
   }
   return root;
 }

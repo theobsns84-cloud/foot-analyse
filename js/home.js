@@ -1,13 +1,13 @@
-// "Du jour": the four bets of the day as betting slips, then the lists that follow them (lists.js).
+// "Du jour": the four bets of the day, then the lists that follow them (lists.js).
 // "Matchs": every fixture of the chosen day, the cups and the niche leagues apart.
 
 import { store, ui, rerender, matchHash, contextItems, longRange } from './data.js';
-import { h, fmt, evBadge, gauge, more, note, oddChip, returnWords, x12Cells } from './util.js';
+import { h, fmt, evBadge, keyFigures, more, note, oddChip, parisDay, returnWords, x12Cells } from './util.js';
 import { playersLink } from './players.js';
 import { dayLists, sourceGap } from './lists.js';
 import { sourceWeights } from './parameters.js';
 
-/** name, colour class, rule */
+/** name, class, rule */
 const KINDS = {
   confiance: ['Confiance', 'conf', 'La sélection la plus fiable du jour une fois sa cote prise en compte, à 1,30 au moins.'],
   combine: ['Combiné', 'combi', 'Le combiné le plus probable atteignant une cote de 2,00, sur 2 ou 3 matchs différents, sauf si celui déjà affiché reste presque aussi bon.'],
@@ -33,7 +33,7 @@ function besideModel(sel, p) {
 function agreementNote(sel) {
   const gap = sourceGap(sel);
   if (!gap) return null;
-  const lead = { disagree: '⚠ Sources en désaccord : ', slight: 'Léger écart entre les sources : ', agree: 'Sources concordantes : ' }[gap.level];
+  const lead = { disagree: 'Sources en désaccord : ', slight: 'Léger écart entre les sources : ', agree: 'Sources concordantes : ' }[gap.level];
   return note(lead, besideModel(sel, gap.crossed));
 }
 
@@ -43,7 +43,7 @@ const cautionNote = (sel) => (sel.cautionText ? note(sel.cautionText) : null);
 const valueNote = (pick) => note('Valeur ', evBadge(pick.ev, 1, pick.evPrudent), ' : ce que le pari rapporte en moyenne par euro misé sur la durée. Négative, la cote paie moins que ce que vaut le pari.');
 
 /** What a ticket says of its price, at the same place on the four of them: in words when the engine gives the sentence. */
-const returnFact = (pick) => (pick.returnText ? h('li', { class: 'fact-wide' }, pick.returnText) : h('li', null, 'Valeur ', evBadge(pick.ev, 1, pick.evPrudent)));
+const returnFact = (pick) => (pick.returnText ? h('li', { class: 'fact-wide' }, pick.returnText) : h('li', { class: 'fact-wide' }, 'Valeur ', evBadge(pick.ev, 1, pick.evPrudent)));
 
 /** The selection already shown was kept although another one now ranks first: the engine says so in a sentence. */
 const keptLine = (pick) => (pick.keptText ? h('p', { class: 'aside kept' }, pick.keptText) : null);
@@ -67,7 +67,8 @@ function readingNote(sels) {
   return note(sels.length > 1 ? `Cotes relevées sur Winamax à partir du ${fmt.stamp(times[0])}.` : `Cote relevée sur Winamax le ${fmt.stamp(times[0])}.`);
 }
 
-const cut = () => h('div', { class: 'cut', 'aria-hidden': 'true' });
+/** What to bet, then the match it is about, which opens its sheet. */
+const betTitle = (pick) => [h('p', { class: 'bet-sel' }, pick.label), h('p', { class: 'bet-where' }, h('a', { class: 'bet-match', href: matchHash(pick.matchId) }, pick.matchLabel), pick.market ? ` · ${pick.market}` : null)];
 
 function pepiteRule() {
   const { minOdd, maxOdd, minReturn } = longRange();
@@ -110,12 +111,8 @@ function singleSlip(kind, pick, emptyText, extra) {
     kind,
     `${pick.league} · ${fmt.time(pick.kickoffUtc)}`,
     [
-      h('a', { class: 'bet-match', href: matchHash(pick.matchId) }, pick.matchLabel),
-      h('div', { class: 'bet-main' }, h('p', { class: 'bet-sel' }, pick.label, h('small', null, pick.market)), oddChip(pick.odd, 'Winamax')),
-      bestPriceLine(pick),
-      gauge(pick.p),
-      contextLines(pick),
-      cut(),
+      betTitle(pick),
+      keyFigures(pick.p, pick.odd),
       h(
         'ul',
         { class: 'facts' },
@@ -123,6 +120,8 @@ function singleSlip(kind, pick, emptyText, extra) {
         c ? h('li', null, 'Dans les tests : ', h('b', null, fmt.pct(c.hitRate, 1)), ` sur ${fmt.int(c.n)} cas`) : null,
         extra?.fact ? h('li', null, extra.fact(pick)) : null,
       ),
+      bestPriceLine(pick),
+      contextLines(pick),
       keptLine(pick),
     ],
     [calibrationNote(pick), agreementNote(pick), cautionNote(pick), valueNote(pick), extra?.more ? extra.more(pick) : null, uncheckedNote(pick), readingNote([pick])],
@@ -138,11 +137,9 @@ function comboSlip(pick, emptyText) {
       h(
         'ol',
         { class: 'legs' },
-        pick.legs.map((l) => h('li', null, h('span', { class: 'leg-sel' }, l.label), oddChip(l.odd, null, 'sm'), h('span', { class: 'leg-meta' }, h('a', { href: matchHash(l.matchId) }, l.matchLabel), ` · ${fmt.time(l.kickoffUtc)} · ${fmt.p(l.p)}`), l.bestPrice?.isBest || contextLines(l).length ? h('span', { class: 'leg-more' }, bestPriceLine(l), contextLines(l)) : null)),
+        pick.legs.map((l) => h('li', null, h('span', { class: 'leg-sel' }, l.label), oddChip(l.odd), h('span', { class: 'leg-meta' }, h('a', { href: matchHash(l.matchId) }, l.matchLabel), ` · ${fmt.time(l.kickoffUtc)} · ${fmt.p(l.p)}`), l.bestPrice?.isBest || contextLines(l).length ? h('span', { class: 'leg-more' }, bestPriceLine(l), contextLines(l)) : null)),
       ),
-      h('div', { class: 'bet-main' }, h('p', { class: 'bet-total' }, 'Cote du combiné'), oddChip(pick.odd, 'Winamax')),
-      gauge(pick.p),
-      cut(),
+      keyFigures(pick.p, pick.odd, 'Cote du combiné Winamax'),
       h('ul', { class: 'facts' }, returnFact(pick)),
       keptLine(pick),
     ],
@@ -166,19 +163,17 @@ function pepiteSlip(pick, emptyText) {
     'pepite',
     `${pick.league} · ${fmt.time(pick.kickoffUtc)}`,
     [
-      h('a', { class: 'bet-match', href: matchHash(pick.matchId) }, pick.matchLabel),
-      h('div', { class: 'bet-main' }, h('p', { class: 'bet-sel' }, pick.label, h('small', null, pick.market)), oddChip(pick.odd, 'Winamax')),
-      bestPriceLine(pick),
-      gauge(pick.p),
-      contextLines(pick),
-      cut(),
+      betTitle(pick),
+      keyFigures(pick.p, pick.odd),
       h(
         'ul',
         { class: 'facts' },
         pick.returnText ? returnFact(pick) : h('li', { class: 'fact-wide' }, `${words.charAt(0).toUpperCase()}${words.slice(1)}.`),
         h('li', null, 'Cote juste : ', h('b', null, fair)),
-        h('li', null, h('span', { class: 'tag' }, 'Pour le plaisir')),
+        h('li', null, 'Pour le plaisir'),
       ),
+      bestPriceLine(pick),
+      contextLines(pick),
       keptLine(pick),
     ],
     [
@@ -273,31 +268,35 @@ function rankings(day) {
       ? h(
           'div',
           { class: 'card rows' },
-          rows.map((s) => h('a', { class: 'row', href: matchHash(s.matchId) }, h('span', { class: 'row-main' }, h('b', null, s.label), h('span', null, s.matchLabel)), h('span', { class: 'row-p' }, fmt.p(s.p), h('small', null, evBadge(s.ev, 1, s.evPrudent))), oddChip(s.odd, null, 'sm'))),
+          rows.map((s) => h('a', { class: 'row', href: matchHash(s.matchId) }, h('span', { class: 'row-main' }, h('b', null, s.label), h('span', { class: 'row-match' }, s.matchLabel)), h('span', { class: 'row-p' }, fmt.p(s.p), h('small', null, evBadge(s.ev, 1, s.evPrudent))), oddChip(s.odd))),
         )
       : h('p', { class: 'card empty' }, failedDay(day) ?? cur[4]),
     note('Uniquement des sélections dont la probabilité est confirmée par les tests sur les saisons passées : résultat, double chance, nombre de buts, buts par équipe, les deux équipes marquent, et handicap pour l’équipe qui reçoit des buts d’avance. Probabilité et valeur : la plus basse de nos estimations.'),
   );
 }
 
-/** The day the visitor is looking at, shared by the two pages. */
+/**
+ * The day the visitor is looking at, shared by the two pages: the one he chose, else today in Paris when it has a match. The
+ * default is not kept as a choice: a page left open overnight moves on to the new day.
+ */
 function currentDay() {
   const { site, matches } = store;
-  if (!ui.day || !site.days.some((d) => d.day === ui.day)) ui.day = (site.days.find((d) => d.matches > 0) ?? site.days[0]).day;
-  const day = site.days.find((d) => d.day === ui.day);
+  const today = parisDay();
+  const day = site.days.find((d) => d.day === ui.day) ?? site.days.find((d) => d.day === today && d.matches > 0) ?? site.days.find((d) => d.matches > 0) ?? site.days[0];
   return { day, list: matches.filter((m) => m.day === day.day) };
 }
 
-function daysBar() {
-  const { site } = store;
+/** « Aujourd’hui » and « Demain » are those of the reader, never those of the analysis: it may be from the day before. */
+function daysBar(shown) {
+  const names = { [parisDay()]: 'Aujourd’hui', [parisDay(1)]: 'Demain' };
   return h(
     'div',
     { class: 'days', role: 'group', 'aria-label': 'Choisir le jour' },
-    site.days.map((d) =>
+    store.site.days.map((d) =>
       h(
         'button',
-        { class: `day${d.day === ui.day ? ' is-active' : ''}`, type: 'button', id: `day-${d.day}`, 'aria-pressed': String(d.day === ui.day), onclick: () => ((ui.day = d.day), rerender()) },
-        h('span', { class: 'day-name' }, d.day === site.today ? 'Aujourd’hui' : fmt.dayShort(d.day)),
+        { class: `day${d === shown ? ' is-active' : ''}`, type: 'button', id: `day-${d.day}`, 'aria-pressed': String(d === shown), onclick: () => ((ui.day = d.day), rerender()) },
+        h('span', { class: 'day-name' }, names[d.day] ?? fmt.dayShort(d.day)),
         h('span', { class: 'day-count' }, d.matches === 0 ? 'aucun match' : `${d.matches} match${d.matches > 1 ? 's' : ''}`),
       ),
     ),
@@ -328,7 +327,7 @@ function dayLede(day, list) {
 function warnings() {
   const w = store.site.warnings;
   if (!w?.length) return null;
-  return h('details', { class: 'notice', open: w.length <= 2 }, h('summary', null, `⚠ ${w.length} avertissement${w.length > 1 ? 's' : ''} sur les données`), h('ul', null, w.map((x) => h('li', null, x))));
+  return h('details', { class: 'notice', open: w.length <= 2 }, h('summary', null, `${w.length} avertissement${w.length > 1 ? 's' : ''} sur les données`), h('ul', null, w.map((x) => h('li', null, x))));
 }
 
 export function renderHome() {
@@ -336,7 +335,7 @@ export function renderHome() {
   return h(
     'div',
     { class: 'page' },
-    daysBar(),
+    daysBar(day),
     h('section', { class: 'page-head' }, h('h1', null, fmt.day(day.day)), dayLede(day, list)),
     incompleteLine(),
     changesLine(day),
@@ -346,7 +345,7 @@ export function renderHome() {
     playersLink(),
     excludedLine(day),
     marginNotice(list.filter(isMain)),
-    day.matches ? h('a', { class: 'cta', href: '#matchs' }, `Voir ${day.matches > 1 ? `les ${day.matches} matchs` : 'le match'} de ce jour`, h('span', { 'aria-hidden': 'true' }, '›')) : null,
+    day.matches ? h('a', { class: 'cta', href: '#matchs' }, `Voir ${day.matches > 1 ? `les ${day.matches} matchs` : 'le match'} de ce jour`) : null,
     rankings(day),
   );
 }
@@ -367,9 +366,9 @@ function fixture(m) {
   const sc = m.scenario;
   const over = m.probabilities.final.over25;
   const told = sc?.score
-    ? `${sc.goals ? `${sc.goals.label} ${fmt.p(sc.goals.pCond)} · ` : ''}score le plus probable ${fmt.score(sc.score.score)}`
+    ? h('span', { class: 'scen' }, sc.goals ? h('span', null, `${sc.goals.label} ${fmt.p(sc.goals.pCond)}`) : null, h('span', null, sc.goals ? h('span', { class: 'scen-sep' }, ' · ') : null, 'score le plus probable ', h('span', { class: 'nowrap' }, fmt.score(sc.score.score))))
     : over != null ? `Plus de 2,5 buts ${fmt.p(over)}` : 'Résultat seulement';
-  return h('a', { class: 'mrow', href: matchHash(m.id) }, top(h('span', { class: 'chev', 'aria-hidden': 'true' }, '›')), x12Cells(m.probabilities.final, m.winamax?.x12), h('span', { class: 'mrow-scen' }, flags, told));
+  return h('a', { class: 'mrow', href: matchHash(m.id) }, top(h('span', { class: 'chev', 'aria-hidden': 'true' })), x12Cells(m.probabilities.final, m.winamax?.x12), h('span', { class: 'mrow-scen' }, flags, told));
 }
 
 /** The matches of a list under the name of their competition, in the order of the first kick-off. */
@@ -397,7 +396,7 @@ export function renderMatches() {
   return h(
     'div',
     { class: 'page' },
-    daysBar(),
+    daysBar(day),
     h('section', { class: 'page-head' }, h('p', { class: 'eyebrow' }, 'Matchs'), h('h1', null, fmt.day(day.day)), dayLede(day, list), h('a', { class: 'textlink', href: '#cotes' }, 'Où parier : comparer les sites ›')),
     note('Pour chaque match : la probabilité de chaque résultat, la cote Winamax en dessous, et le scénario le plus probable. Touchez un match pour voir tous ses paris.'),
     list.length ? leagueCards(list.filter(isMain)) : h('p', { class: 'card empty' }, 'Aucun match des compétitions suivies ce jour-là.'),

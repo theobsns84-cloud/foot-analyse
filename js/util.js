@@ -36,8 +36,20 @@ const shortDay = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'nume
 const dayMonth = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 const clock = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
 const stamp = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
+const parisDate = new Intl.DateTimeFormat('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Paris' });
 const noon = (ymd) => new Date(`${ymd}T12:00:00Z`);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The clock of the reader. An object, so that the tests can replace it. */
+export const reader = { now: () => Date.now() };
+
+/** The calendar day in Paris, « 2026-12-27 », `shift` days from now. */
+export function parisDay(shift = 0) {
+  const part = Object.fromEntries(parisDate.formatToParts(new Date(reader.now())).map((x) => [x.type, x.value]));
+  const day = noon(`${part.year}-${part.month}-${part.day}`);
+  day.setUTCDate(day.getUTCDate() + shift);
+  return day.toISOString().slice(0, 10);
+}
 
 export const fmt = {
   num: (x, d = 2) => (x == null ? '–' : nf(d).format(x)),
@@ -108,14 +120,34 @@ export function meter(p, label) {
   return h('div', { class: 'meter', role: 'img', 'aria-label': label ?? `Probabilité ${fmt.p(p)}` }, h('span', { style: width(p) }));
 }
 
-/** A probability as a caption, a large figure and a bar. */
-export function gauge(p, caption = 'Probabilité') {
-  return h('div', { class: 'gauge', role: 'img', 'aria-label': `${caption} ${fmt.p(p)}` }, h('span', { class: 'gauge-k' }, caption), h('span', { class: 'gauge-v' }, fmt.p(p)), h('span', { class: 'gauge-bar' }, h('span', { style: width(p) })));
+/** The two key figures of a selection of the day, each with its caption under it: the probability first, then the price. */
+export function keyFigures(p, odd, oddCaption = 'Cote Winamax') {
+  const figure = (caption, value) => h('div', null, h('dt', null, caption), h('dd', null, value));
+  return h('dl', { class: 'bet-figs' }, figure('Probabilité', fmt.p(p)), figure(oddCaption, fmt.odd(odd)));
 }
 
-/** A price shown the way a bookmaker shows it. `caption` names where the price comes from. */
-export function oddChip(odd, caption, cls) {
-  return h('span', { class: `oddchip${cls ? ` ${cls}` : ''}` }, caption ? h('small', null, caption) : null, fmt.odd(odd));
+/** A price, « – » when there is none. `caption` names where the price comes from. */
+export function oddChip(odd, caption) {
+  return h('span', { class: 'oddchip' }, fmt.odd(odd), caption ? h('small', null, ` ${caption}`) : null);
+}
+
+/**
+ * A row of a list: what it is and what is said right under it, the probability and the price in the two figure columns at the
+ * right edge, then the quiet lines on the full width. Without a probability, or without either, the first column takes the room.
+ * `pCaption`, `oddCaption`: small words under the figures. `after`: what opens on demand at the end of the row.
+ */
+export function figureRow({ name, under, p = null, pCaption, odd = null, oddCaption, lines, after }) {
+  const figures = p != null ? ' has-p' : odd != null ? ' has-odd' : '';
+  const more = [lines].flat(Infinity).filter(Boolean);
+  return h(
+    'li',
+    { class: `lo${figures}` },
+    h('span', { class: 'lo-main' }, h('b', null, name), under ? h('span', null, under) : null),
+    p != null ? h('span', { class: 'row-p' }, fmt.p(p), pCaption ? h('small', null, ` ${pCaption}`) : null) : null,
+    figures ? oddChip(odd, odd == null ? null : oddCaption) : null,
+    more.length ? h('span', { class: 'lo-more' }, more) : null,
+    after,
+  );
 }
 
 /** The three outcomes of a match side by side: probability first, Winamax price under it. */
@@ -140,15 +172,15 @@ export function fold(id, title, content, { open = false, hint } = {}) {
 }
 
 /**
- * Value of a price: ▲ when the odd is above the fair odd, ▼ otherwise. Never colour alone.
+ * Value of a price: + when the odd is above the fair odd, − otherwise. Never colour alone.
  * `prudent` is the same value computed against Winamax's own current prices: when it is not positive,
  * a positive value is shown as unconfirmed (≈) rather than as a good price.
  */
 export function evBadge(ev, d = 1, prudent = ev) {
   if (ev == null) return h('span', { class: 'ev neg' }, '–');
   if (ev > 0.001 && prudent != null && prudent <= 0.001) return h('span', { class: 'ev unsure', title: 'Valeur non confirmée : elle disparaît quand on la calcule avec les cotes Winamax du moment plutôt qu’avec la référence du marché, plus ancienne.' }, `≈ ${fmt.signed(ev, d)}`);
-  if (ev > 0.001) return h('span', { class: 'ev pos', title: 'Cote Winamax supérieure à la cote juste' }, `▲ ${fmt.signed(ev, d)}`);
-  return h('span', { class: 'ev neg', title: 'Cote Winamax inférieure à la cote juste' }, `▼ ${fmt.signed(ev, d)}`);
+  if (ev > 0.001) return h('span', { class: 'ev pos', title: 'Cote Winamax supérieure à la cote juste' }, `${fmt.signed(ev, d)}`);
+  return h('span', { class: 'ev neg', title: 'Cote Winamax inférieure à la cote juste' }, `${fmt.signed(ev, d)}`);
 }
 
 /**
@@ -170,11 +202,12 @@ export function roiBadge(r, title = 'Rendement constaté') {
   return h('span', { class: `ev roi ${r > 0 ? 'pos' : 'neg'}`, title }, fmt.signed(r, 1));
 }
 
+/** `head`: a word, { r } for a column of figures, or { t, cls }. */
 export function table(head, rows, { cls } = {}) {
   return h(
     'table',
     { class: cls ?? null },
-    h('thead', null, h('tr', null, head.map((c) => (typeof c === 'string' ? h('th', null, c) : h('th', { class: 'r' }, c.r))))),
+    h('thead', null, h('tr', null, head.map((c) => (typeof c === 'string' ? h('th', null, c) : h('th', { class: c.cls ?? 'r' }, c.t ?? c.r))))),
     h('tbody', null, rows),
   );
 }

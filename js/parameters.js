@@ -48,9 +48,9 @@ export function fallbackWeights() {
 /** « marché 75 %, modèle statistique 20 %, Elo 5 % » */
 export const sharesText = (s) => `marché ${fmt.pct(s.market)}, modèle statistique ${fmt.pct(s.model)}${s.elo === null ? '' : `, Elo ${fmt.pct(s.elo)}`}`;
 
-/** use of the data -> badge, colour class, count in the introduction */
+/** use of the data -> badge, class, count in the introduction */
 const USES = {
-  probability: ['Dans le calcul', 'won', 'dans le calcul'],
+  probability: ['Dans le calcul', '', 'dans le calcul'],
   model: ['Dans le modèle de contrôle', '', 'dans le modèle de contrôle'],
   warning: ['Signal d’alerte', 'check', 'en signal d’alerte'],
   information: ['Information', '', 'en information'],

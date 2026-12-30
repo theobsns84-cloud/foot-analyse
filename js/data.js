@@ -1,10 +1,13 @@
-// Data of the site: six files written by the engine next to the page, and the view state.
+// Data of the site: six files written by the engine next to the page (a seventh vouches for them), and the view state.
+// On the real site, the last complete set of the six is kept for the days without network (see loadData).
+
+import { canStore } from './pwa.js';
 
 export const FAMILY_ORDER = ['1X2', 'DC', 'DNB', 'OU', 'BTTS', 'TT', 'AH', 'AH-', 'AH+', 'CS', 'WTN', 'ROU', 'RBTTS', 'DCOU', 'DCBTTS', 'HT', 'HTOU', 'HTFT', 'EG', 'CSM', 'HTCS'];
 /** The simple markets the daily selections mostly use. */
 export const MAIN_FAMILIES = ['1X2', 'DC', 'OU', 'BTTS', 'TT'];
 
-export const store = { site: null, matches: [], byId: new Map(), backtest: null, ledger: null, alerts: [], players: null, labels: {} };
+export const store = { site: null, matches: [], byId: new Map(), backtest: null, ledger: null, alerts: [], players: null, labels: {}, complete: false, missing: [], mixed: false, offline: false, offlineSince: null };
 
 /** What the visitor has chosen on the page. Plain JSON: it survives a reload of the page. */
 export const ui = { day: null, rank: 'prob', list: 'confiance', open: {}, marketFamily: 'all', marketSort: 'market', pricedOnly: true, calFamily: '1X2' }; // calFamily: a group of the overview, or one exact selection key
@@ -102,9 +105,151 @@ async function getJson(url) {
   }
 }
 
-/** @returns {Promise<boolean>} whether an analysis is available */
+const FILES = ['site', 'matches', 'backtest', 'ledger', 'alerts', 'players'];
+/** Written by the build with the six: their sizes and hashes. */
+const PROOF = 'set';
+const addressOf = (name) => `data/${name}.json`;
+
+/** A file that has not arrived whole after this long is given up. */
+const LIMIT_MS = 20_000;
+/** A publication, or the cache of the host, is between two analyses: time left to it before the second and last reading. */
+const RETRY_MS = 1500;
+/** Replaced by the tests. */
+export const clock = { start: (fn, ms) => setTimeout(fn, ms), stop: (id) => clearTimeout(id) };
+
+/** One file of the analysis: its value and its text. Null when it did not arrive whole and in time. */
+async function ask(name) {
+  const giveUp = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer;
+  const late = new Promise((done) => {
+    timer = clock.start(() => {
+      done(null);
+      giveUp?.abort();
+    }, LIMIT_MS);
+  });
+  const receive = async () => {
+    const res = await fetch(addressOf(name), { cache: 'no-store', ...(giveUp ? { signal: giveUp.signal } : {}) });
+    if (!res.ok) return null;
+    const body = await res.text();
+    return { value: JSON.parse(body), body };
+  };
+  try {
+    return await Promise.race([receive(), late]);
+  } catch {
+    return null;
+  } finally {
+    clock.stop(timer);
+  }
+}
+
+/** The sizes and hashes of the six, or null when the build wrote none (older site) or when they cannot be read. */
+function proofOf(answer) {
+  const files = answer?.value?.files;
+  return files && FILES.every((name) => Number.isInteger(files[`${name}.json`]?.bytes)) ? files : null;
+}
+
+/** Is this text the file that the build described? The hash is compared where the browser can compute it. */
+async function sameFile(body, { bytes, sha256 }) {
+  const data = new TextEncoder().encode(body);
+  if (data.length !== bytes) return false;
+  if (typeof sha256 !== 'string') return true;
+  let digest;
+  try {
+    digest = await globalThis.crypto.subtle.digest('SHA-256', data);
+  } catch {
+    return true; // no hash outside https: the size alone
+  }
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('') === sha256;
+}
+
+/**
+ * The six files as the network gives them, null for each one missing. When `set.json` came too, a file that is not the one it
+ * describes belongs to another analysis: everything is read once more, and what still does not match counts as missing.
+ * `mixed` says that this happened.
+ */
+async function fromNetwork() {
+  let proof = null;
+  for (let last = false; ; last = true) {
+    const [set, ...files] = await Promise.all([PROOF, ...FILES].map(ask));
+    proof = proofOf(set) ?? proof; // once files were seen to disagree, only a proof can clear them
+    if (!proof) return { files, mixed: false };
+    const good = await Promise.all(files.map((f, i) => !f || sameFile(f.body, proof[`${FILES[i]}.json`])));
+    if (good.every(Boolean)) return { files, mixed: false };
+    if (last) return { files: files.map((f, i) => (good[i] ? f : null)), mixed: true };
+    await new Promise((done) => clock.start(done, RETRY_MS));
+  }
+}
+
+// ---------- the stored set: the six files of ONE analysis, or nothing ----------------------
+export const DATA_CACHE = 'foot-analyse-data-v1';
+/** Written last, removed first: a set without it was cut half-way and does not count. Holds the date of the analysis. */
+export const MARKER = 'data/.complete';
+/** Every file of a set carries the same name of set, so that two windows writing at once can never pass for one analysis. */
+const SET_HEADER = 'x-foot-set';
+
+let writing = Promise.resolve();
+/** Resolves when the storing under way, if any, is over. It never delays the page. */
+export const stored = () => writing;
+
+function storeSet(files) {
+  const generatedAt = files[0].value.generatedAt;
+  const headers = { 'content-type': 'application/json; charset=utf-8', [SET_HEADER]: `${generatedAt} ${files.map((f) => f.body.length).join(' ')}` };
+  writing = writing.then(async () => {
+    try {
+      const cache = await caches.open(DATA_CACHE);
+      // The cache of the host may give the analysis before the one already kept.
+      if (Date.parse(generatedAt) < Date.parse((await wholeSet(cache))?.generatedAt)) return;
+      await cache.delete(MARKER);
+      await Promise.all(FILES.map((name, i) => cache.put(addressOf(name), new Response(files[i].body, { headers }))));
+      await cache.put(MARKER, new Response(generatedAt, { headers }));
+    } catch {
+      // no room, or storage refused: no stored set, the site works without it
+    }
+  });
+}
+
+/** The answers of the stored set, or null when there is none, or when one of them does not belong to the same analysis. */
+async function wholeSet(cache) {
+  const marker = await cache.match(MARKER);
+  if (!marker) return null;
+  const name = marker.headers.get(SET_HEADER);
+  const answers = await Promise.all(FILES.map((file) => cache.match(addressOf(file))));
+  return answers.every((res) => res && res.headers.get(SET_HEADER) === name) ? { answers, generatedAt: await marker.text() } : null;
+}
+
+/** The stored set and its date, or null. */
+async function storedSet() {
+  await writing;
+  try {
+    const set = await wholeSet(await caches.open(DATA_CACHE));
+    if (!set) return null;
+    const values = await Promise.all(set.answers.map((res) => res.json()));
+    return values[0]?.generatedAt === set.generatedAt ? { values, generatedAt: set.generatedAt } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads the analysis: from the network, or, when any of the six files is missing or belongs to
+ * another analysis, all six from the stored set, which
+ * `store.offline` and `store.offlineSince` then say. Never some of each. Without a stored set, what is missing is null, and
+ * `store.mixed` says when it is so because two analyses were being served: a moment later, the reading may be whole.
+ * @returns {Promise<boolean>} whether an analysis is available
+ */
 export async function loadData() {
-  const [site, matches, backtest, ledger, alerts, players] = await Promise.all(['site', 'matches', 'backtest', 'ledger', 'alerts', 'players'].map((name) => getJson(`data/${name}.json`)));
+  const keep = canStore();
+  const { files, mixed } = await fromNetwork();
+  if (!files[0]?.value) files[0] = null; // an analysis without its first file is none
+  const whole = files.every(Boolean);
+  const old = whole || !keep ? null : await storedSet();
+  if (whole && keep && typeof files[0].value.generatedAt === 'string') storeSet(files);
+  const [site, matches, backtest, ledger, alerts, players] = old?.values ?? files.map((f) => f?.value ?? null);
+  store.complete = whole || Boolean(old);
+  store.missing = old ? [] : FILES.filter((_, i) => !files[i]);
+  store.mixed = mixed && !old;
+  store.offline = Boolean(old);
+  store.offlineSince = old?.generatedAt ?? null;
   store.site = site;
   store.backtest = backtest;
   store.ledger = ledger;

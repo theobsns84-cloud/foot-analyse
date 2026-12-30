@@ -7,15 +7,15 @@ import { LEAGUE_NAMES, sharesText, sourceWeights } from './parameters.js';
 const KIND_NAMES = { confiance: 'Confiance', combine: 'Combiné', fun: 'Fun', pepite: 'Pépite' };
 const KIND_CLASS = { confiance: 'conf', combine: 'combi', fun: 'fun', pepite: 'pepite' };
 const STATUS = {
-  pending: ['◷', 'En attente', 'wait'],
-  won: ['✓', 'Gagné', 'won'],
-  lost: ['✕', 'Perdu', 'lost'],
-  void: ['○', 'Annulé', 'wait'],
+  pending: ['En attente', ''],
+  won: ['Gagné', ' won'],
+  lost: ['Perdu', ' lost'],
+  void: ['Annulé', ''],
 };
 
 function statusBadge(status) {
-  const [icon, label, cls] = STATUS[status] ?? STATUS.pending;
-  return h('span', { class: `badge ${cls}` }, `${icon} ${label}`);
+  const [label, cls] = STATUS[status] ?? STATUS.pending;
+  return h('span', { class: `badge${cls}` }, label);
 }
 
 const roiBadge = (r) => returnBadge(r, 'Rendement constaté sur les paris réglés');
@@ -180,7 +180,6 @@ function sourcesBlock() {
       item('Fichiers ouverts transfermarkt-datasets', ' : historique des arbitres, des buts sur penalty et des buteurs (arrêté en juillet 2026).'),
       playerSources.length ? item('Statistiques de joueurs', ` : ${playerSources.map((t) => t.replace(/[\s.]+$/, '')).join(' ; ')}. Les dates de chaque championnat sont sur la page Joueurs.`) : null,
       item('Wikidata', ' : emplacement des stades.'),
-      item('Google Fonts', ' : les deux polices d’écriture du site. En ouvrant la page, votre navigateur les demande à Google, qui voit donc votre adresse IP.'), // index.html loads them
     ),
     statuses.length ? fold('me-status', 'Dernière lecture de ces sources', h('ul', { class: 'plain' }, statuses.map((s) => h('li', null, `${s.label}.`, s.problems?.length ? ` ${s.problems.join(' ')}` : '')))) : null,
   );

@@ -3,7 +3,7 @@
 // once per section; the watch list never shows either of them.
 
 import { store, matchHash, scorersHash } from './data.js';
-import { h, fmt, fold, more, note, oddChip, outLink, returnWords, table, td, tdr } from './util.js';
+import { h, figureRow, fmt, fold, more, note, oddChip, outLink, returnWords, table, td, tdr } from './util.js';
 import { LEAGUE_NAMES } from './parameters.js';
 
 const LABEL = 'estimation, valeur non testée';
@@ -52,10 +52,10 @@ const lineupMark = (l) => (l ? h('span', { class: `flag${l.startsWith('titulaire
  */
 const perEuro = (r) => (r == null ? null : returnWords(Math.round((r - 1) * 1000) / 1000).replace(/^en moyenne, /, ''));
 
-function estimate(p) {
-  if (p.p == null) return null;
-  return h('span', null, h('b', { class: 'pl-p' }, fmt.p(p.p)), ' s’il joue', p.fairOdd == null ? null : ` · cote juste ${fmt.odd(p.fairOdd)}`, p.returnPerEuro == null ? null : h('span', { class: 'pl-return' }, cap(perEuro(p.returnPerEuro))));
-}
+/** What goes with an estimate: its fair price, then what the price gives. The probability itself is in the figure columns. */
+const estimate = (p) => (p.p == null ? [] : [p.fairOdd == null ? null : h('span', null, `Cote juste ${fmt.odd(p.fairOdd)}`), p.returnPerEuro == null ? null : h('span', null, cap(perEuro(p.returnPerEuro)))]);
+/** The probability and the price of a player, as figureRow wants them. */
+const figuresOf = (p) => ({ p: p.p, pCaption: 's’il joue', odd: p.odd, oddCaption: 'Winamax' });
 
 /** The warning about a return above 1 is the same for every player: told once under the list, not on each row. */
 const isAboveOne = (n) => /^Retour estimé supérieur à 1/.test(n);
@@ -83,7 +83,7 @@ function nextLine(n) {
   if (!n?.home || !n.away) return null;
   const when = n.kickoffUtc ? `${n.day ? fmt.dayShort(n.day) : day(n.kickoffUtc)} ${fmt.time(n.kickoffUtc)}` : n.day ? fmt.dayShort(n.day) : null;
   const name = `${n.home} – ${n.away}`;
-  return h('span', null, store.byId.has(`wm-${n.matchId}`) ? h('a', { class: 'pl-match', href: matchHash(n.matchId) }, name) : name, when ? ` · ${when}` : null);
+  return h('span', null, store.byId.has(`wm-${n.matchId}`) ? h('a', { href: matchHash(n.matchId) }, name) : name, when ? ` · ${when}` : null);
 }
 
 // ---------- the page ---------------------------------------------------------------------
@@ -104,17 +104,6 @@ function dated(l, readAt) {
   return parts.filter(Boolean).join(', ');
 }
 
-function playerRow(p, { figure, lines, details }) {
-  return h(
-    'li',
-    { class: 'lo pl' },
-    h('span', { class: `lo-main${p.odd == null ? ' pl-more' : ''}` }, h('b', { class: 'pl-name' }, p.name), figure ? h('span', { class: 'pl-goals' }, figure) : null),
-    p.odd == null ? null : oddChip(p.odd, 'Winamax', 'pl-odd'),
-    h('span', { class: 'lo-main pl-more' }, lines),
-    details,
-  );
-}
-
 function fullRow(p) {
   const n = p.nextMatch;
   const c = p.calibration;
@@ -128,17 +117,19 @@ function fullRow(p) {
     p.assists > 0 ? note(`${plural(p.assists, 'passe décisive', 'passes décisives')} cette saison.`) : null,
     dated(leagueOf(p.league), p.asOf) ? note(dot(cap(dated(leagueOf(p.league), p.asOf))), p.priceReadAt ? ` Cote relevée le ${fmt.stamp(p.priceReadAt)}.` : null) : null,
   ].filter(Boolean);
-  return playerRow(p, {
-    figure: [goalsIn(p), p.matches == null ? null : ` en ${plural(p.matches, 'match')}`],
+  return figureRow({
+    name: p.name,
+    under: h('span', { class: 'goals' }, goalsIn(p), p.matches == null ? null : ` en ${plural(p.matches, 'match')}`),
+    ...figuresOf(p),
     lines: [
       h('span', null, join(club, leagueName(p.league), p.penaltyGoals > 0 ? `dont ${plural(p.penaltyGoals, 'penalty', 'penaltys')}` : null)),
       p.longRunRate == null ? null : h('span', null, `Son rythme habituel : ${fmt.num(p.longRunRate)} but par match`),
       nextLine(n) ?? h('span', null, 'Prochain match pas encore dans l’analyse'),
       p.lineup ? h('span', null, lineupMark(p.lineup)) : null,
-      estimate(p) ?? h('span', null, p.reason || n ? noEstimate(p.reason ?? 'Raison non précisée') : 'Pas d’estimation sans match à venir.'),
+      p.p == null ? h('span', null, p.reason || n ? noEstimate(p.reason ?? 'Raison non précisée') : 'Pas d’estimation sans match à venir.') : estimate(p),
       ownNotes(p).map((t) => h('span', { class: 'sub' }, t)),
     ],
-    details: details.length ? more('Le détail', details) : null,
+    after: details.length ? more('Le détail', details) : null,
   });
 }
 
@@ -146,8 +137,11 @@ function fullRow(p) {
 function watchRow(p, { finished = false } = {}) {
   const l = leagueOf(p.league);
   const b = p.band;
-  return playerRow(p, {
-    figure: [goalsIn(p), p.clubMatches == null ? null : [` en ${plural(p.clubMatches, 'match')}`, h('small', null, ' de son club')]],
+  return figureRow({
+    name: p.name,
+    under: h('span', { class: 'goals' }, goalsIn(p), p.clubMatches == null ? null : ` en ${plural(p.clubMatches, 'match')} de son club`),
+    odd: p.odd,
+    oddCaption: 'Winamax',
     lines: [
       h('span', null, join(p.club, leagueName(p.league), p.penaltyGoals > 0 ? `dont ${plural(p.penaltyGoals, 'penalty', 'penaltys')}` : null)),
       nextLine(p.nextMatch),
@@ -160,7 +154,7 @@ function watchRow(p, { finished = false } = {}) {
 
 function playerList(players, row) {
   const rest = players.slice(SHOWN);
-  return h('div', { class: 'card pls' }, h('ul', { class: 'los' }, players.slice(0, SHOWN).map((p) => row(p))), rest.length ? more(rest.length > 1 ? `Voir les ${rest.length} autres` : 'Voir le dernier', h('ul', { class: 'los' }, rest.map((p) => row(p)))) : null);
+  return h('div', null, h('ul', { class: 'los' }, players.slice(0, SHOWN).map((p) => row(p))), rest.length ? more(rest.length > 1 ? `Voir les ${rest.length} autres` : 'Voir le dernier', h('ul', { class: 'los' }, rest.map((p) => row(p)))) : null);
 }
 
 function hotSection(r) {
@@ -176,7 +170,7 @@ function hotSection(r) {
     note(t?.fullRate ? `Au moins ${fmt.num(t.fullRate, 1)} but par match joué cette saison, sur ${fmt.int(t.fullMinMatches)} matchs ou plus. ` : null, covered ? `Championnats aux statistiques complètes : ${covered}.` : null),
     list.length
       ? [
-          h('p', { class: 'info' }, h('b', null, `${cap(store.players.label ?? r.label ?? LABEL)}. `), 'Le pourcentage est la chance de marquer si le joueur joue ; la pastille est la cote Winamax « buteur »', read ? `, relevée à partir du ${fmt.stamp(read)}` : null, '.'),
+          h('p', { class: 'info' }, h('b', null, `${cap(store.players.label ?? r.label ?? LABEL)}. `), 'Le pourcentage est la chance de marquer si le joueur joue ; le chiffre à sa droite est la cote Winamax « buteur »', read ? `, relevée à partir du ${fmt.stamp(read)}` : null, '.'),
           playerList(list, fullRow),
           aboveOne(list),
           [...new Set(leagues.flatMap((l) => l.notes ?? []))].map((n) => note(n)),
@@ -287,12 +281,13 @@ function seasonText(s, kind) {
 }
 
 const matchRow = (kind, told) => (p) =>
-  h(
-    'li',
-    { class: 'lo' },
-    h('span', { class: 'lo-main' }, h('b', null, p.name), [seasonText(p.season, kind), p.penalty?.label].some(Boolean) ? h('span', null, join(seasonText(p.season, kind), p.penalty?.label)) : null, p.lineup ? h('span', null, lineupMark(p.lineup)) : null, estimate(p), [p.p == null && p.reason && !told.includes(p.reason) ? noEstimate(p.reason) : null, ...ownNotes(p).filter((t) => !told.includes(t))].filter(Boolean).map((t) => h('span', { class: 'sub' }, t))),
-    p.odd == null ? h('span', { class: 'oddchip sm is-none' }, '–') : oddChip(p.odd, null, 'sm'),
-  );
+  figureRow({
+    name: p.name,
+    under: join(seasonText(p.season, kind), p.penalty?.label),
+    ...figuresOf(p),
+    oddCaption: null, // told above the lists
+    lines: [p.lineup ? h('span', null, lineupMark(p.lineup)) : null, estimate(p), [p.p == null && p.reason && !told.includes(p.reason) ? noEstimate(p.reason) : null, ...ownNotes(p).filter((t) => !told.includes(t))].filter(Boolean).map((t) => h('span', { class: 'sub' }, t))],
+  });
 
 /** Players that Winamax prices as short as those above, and that the tool cannot judge. */
 function unjudged(list) {
@@ -339,7 +334,7 @@ export function playersFold(m) {
   const probable = b.lineups === 'probable';
   return make(
     [
-      estimated ? h('p', { class: 'info' }, h('b', null, `${cap(b.label ?? LABEL)}. `), 'Le pourcentage est la chance de marquer si le joueur joue ; la pastille est la cote Winamax.') : null,
+      estimated ? h('p', { class: 'info' }, h('b', null, `${cap(b.label ?? LABEL)}. `), 'Le pourcentage est la chance de marquer si le joueur joue ; le chiffre à sa droite est la cote Winamax.') : null,
       told.length ? h('p', { class: 'notice' }, told.map(dot).join(' ')) : null,
       shared ? note(`Pas d’estimation pour ce match. ${dot(shared)} Voici seulement les cotes les plus basses de Winamax.`) : null,
       teams.map((t) =>
@@ -372,7 +367,7 @@ export function playersFold(m) {
 
 // ---------- first screen -----------------------------------------------------------------
 const placeText = (x) => `${x.matchLabel} · ${fmt.time(x.kickoffUtc)}`;
-const place = (x) => h('span', null, placeText(x));
+const place = (x) => h('span', { class: 'row-match' }, placeText(x));
 /** Matches named before « Voir les autres ». */
 const MATCHES_SHOWN = 6;
 
@@ -402,8 +397,8 @@ function scorerRow(x, marks, own) {
     { class: 'row', href: scorersHash(x.matchId) },
     h('span', { class: 'row-main' }, h('b', null, x.name), h('span', { class: 'row-label' }, cap(x.returnLabel ?? LABEL))),
     h('span', { class: 'row-p' }, fmt.p(x.p), h('small', null, 's’il joue')),
-    h('span', { class: 'row-odd' }, oddChip(x.odd, null, 'sm'), x.fairOdd == null ? null : h('small', null, `juste ${fmt.odd(x.fairOdd)}`)),
-    h('span', { class: 'row-more' }, ownMatch(x), ` · ${fmt.time(x.kickoffUtc)}`, s?.goals == null ? null : ` · ${seasonText(s)}`),
+    h('span', { class: 'row-odd' }, oddChip(x.odd), x.fairOdd == null ? null : h('small', null, `juste ${fmt.odd(x.fairOdd)}`)),
+    h('span', { class: 'row-more' }, h('span', { class: 'row-match' }, ownMatch(x), ` · ${fmt.time(x.kickoffUtc)}`), s?.goals == null ? null : ` · ${seasonText(s)}`),
     h('span', { class: 'row-more' }, marks(x), x.returnPerEuro > 1 ? `${cap(perEuro(x.returnPerEuro))}.` : x.returnText),
     own(x),
   );
@@ -418,7 +413,7 @@ function inFormRow(x, marks, own) {
     { class: 'row', href: scorersHash(x.matchId) },
     h('span', { class: 'row-main' }, h('b', null, x.name), h('span', null, join(x.goals == null ? null : `${goalsIn(x)}${x.clubMatches == null ? '' : ` en ${plural(x.clubMatches, 'match')} de son club`}`, x.team)), place(x), when ? h('span', null, cap(when)) : null),
     h('span', { class: 'row-p' }, h('small', null, 'sans estimation')),
-    oddChip(x.odd, null, 'sm'),
+    oddChip(x.odd),
     marks(x) ? h('span', { class: 'row-more' }, marks(x)) : null,
     own(x),
   );
@@ -480,7 +475,7 @@ export function scorersOfDay(ymd, marks) {
     price ? note(price) : null,
     scorers.length ? aboveOne(scorers) : null,
     scorers.length ? h('div', { class: 'card rows' }, scorers.map((x) => scorerRow(x, marks, notes.own))) : empty(d.reasons?.scorers ?? 'Aucun buteur avec une estimation ce jour-là.'),
-    scorers.length ? note('Le pourcentage est la chance de marquer si le joueur joue, la pastille la cote Winamax ; dessous, notre cote juste.') : null,
+    scorers.length ? note('Le pourcentage est la chance de marquer si le joueur joue, le chiffre à sa droite la cote Winamax ; dessous, notre cote juste.') : null,
     [d.partial, d.floorNote].filter(Boolean).map((t) => note(t)),
     notes.common,
     alsoEstimatedBlock(d.alsoEstimated, marks, scorers.length > 0),
@@ -533,7 +528,7 @@ export function playersFinding() {
         'Les grandes séries retombent',
         streaks.length
           ? [
-              h('ul', { class: 'los' }, streaks.map((s) => h('li', { class: 'lo' }, h('span', { class: 'lo-main' }, h('b', null, cap(s.definition ?? s.label ?? 'série')), h('span', null, join(s.set, s.players == null ? null : plural(s.players, 'joueur'))), h('span', null, `Au même rythme : ${fmt.pct(s.implied)} · ${NEXT_MATCHES[s.role] ?? 'observé ensuite'} : `, h('b', null, fmt.pct(s.observed))))))),
+              h('ul', { class: 'los' }, streaks.map((s) => figureRow({ name: cap(s.definition ?? s.label ?? 'série'), under: join(s.set, s.players == null ? null : plural(s.players, 'joueur')), lines: h('span', null, `Au même rythme : ${fmt.pct(s.implied)} · ${NEXT_MATCHES[s.role] ?? 'observé ensuite'} : `, h('b', null, fmt.pct(s.observed))) }))),
               note('« Observé » : part de ces matchs où le joueur a marqué (ou fait une passe décisive, pour les séries de passes), comparée à ce que donnerait le rythme de sa série s’il durait. Une ligne « titularisations » ne compte pas les matchs où il est entré en cours de jeu.'),
             ]
           : streakTexts().map((t) => note(t)),

@@ -7,7 +7,7 @@ export const FAMILY_ORDER = ['1X2', 'DC', 'DNB', 'OU', 'BTTS', 'TT', 'AH', 'AH-'
 /** The simple markets the daily selections mostly use. */
 export const MAIN_FAMILIES = ['1X2', 'DC', 'OU', 'BTTS', 'TT'];
 
-export const store = { site: null, matches: [], byId: new Map(), backtest: null, ledger: null, alerts: [], players: null, labels: {}, complete: false, missing: [], mixed: false, offline: false, offlineSince: null };
+export const store = { site: null, matches: [], byId: new Map(), backtest: null, ledger: null, alerts: [], players: null, labels: {}, complete: false, missing: [], mixed: false, offline: false, offlineSince: null, updating: false, behind: false };
 
 /** What the visitor has chosen on the page. Plain JSON: it survives a reload of the page. */
 export const ui = { day: null, rank: 'prob', list: 'confiance', open: {}, marketFamily: 'all', marketSort: 'market', pricedOnly: true, calFamily: '1X2' }; // calFamily: a group of the overview, or one exact selection key
@@ -96,6 +96,9 @@ function hydrateMatch(m) {
   return m;
 }
 
+/** When this version of the site was written: the line-ups may have been read again after the analysis. Tells which of two is the newer. */
+export const versionOf = (site) => site?.updatedAt ?? site?.generatedAt;
+
 async function getJson(url) {
   try {
     const res = await fetch(url, { cache: 'no-store' });
@@ -182,7 +185,7 @@ async function fromNetwork() {
 
 // ---------- the stored set: the six files of ONE analysis, or nothing ----------------------
 export const DATA_CACHE = 'foot-analyse-data-v1';
-/** Written last, removed first: a set without it was cut half-way and does not count. Holds the date of the analysis. */
+/** Written last, removed first: a set without it was cut half-way and does not count. Holds the date of the set (versionOf). */
 export const MARKER = 'data/.complete';
 /** Every file of a set carries the same name of set, so that two windows writing at once can never pass for one analysis. */
 const SET_HEADER = 'x-foot-set';
@@ -192,16 +195,16 @@ let writing = Promise.resolve();
 export const stored = () => writing;
 
 function storeSet(files) {
-  const generatedAt = files[0].value.generatedAt;
-  const headers = { 'content-type': 'application/json; charset=utf-8', [SET_HEADER]: `${generatedAt} ${files.map((f) => f.body.length).join(' ')}` };
+  const version = versionOf(files[0].value);
+  const headers = { 'content-type': 'application/json; charset=utf-8', [SET_HEADER]: `${version} ${files.map((f) => f.body.length).join(' ')}` };
   writing = writing.then(async () => {
     try {
       const cache = await caches.open(DATA_CACHE);
       // The cache of the host may give the analysis before the one already kept.
-      if (Date.parse(generatedAt) < Date.parse((await wholeSet(cache))?.generatedAt)) return;
+      if (Date.parse(version) < Date.parse((await wholeSet(cache))?.version)) return;
       await cache.delete(MARKER);
       await Promise.all(FILES.map((name, i) => cache.put(addressOf(name), new Response(files[i].body, { headers }))));
-      await cache.put(MARKER, new Response(generatedAt, { headers }));
+      await cache.put(MARKER, new Response(version, { headers }));
     } catch {
       // no room, or storage refused: no stored set, the site works without it
     }
@@ -214,17 +217,17 @@ async function wholeSet(cache) {
   if (!marker) return null;
   const name = marker.headers.get(SET_HEADER);
   const answers = await Promise.all(FILES.map((file) => cache.match(addressOf(file))));
-  return answers.every((res) => res && res.headers.get(SET_HEADER) === name) ? { answers, generatedAt: await marker.text() } : null;
+  return answers.every((res) => res && res.headers.get(SET_HEADER) === name) ? { answers, version: await marker.text() } : null;
 }
 
-/** The stored set and its date, or null. */
+/** The stored set and the date of its analysis, or null. */
 async function storedSet() {
   await writing;
   try {
     const set = await wholeSet(await caches.open(DATA_CACHE));
     if (!set) return null;
     const values = await Promise.all(set.answers.map((res) => res.json()));
-    return values[0]?.generatedAt === set.generatedAt ? { values, generatedAt: set.generatedAt } : null;
+    return versionOf(values[0]) === set.version ? { values, generatedAt: values[0].generatedAt } : null;
   } catch {
     return null;
   }
@@ -235,6 +238,8 @@ async function storedSet() {
  * another analysis, all six from the stored set, which
  * `store.offline` and `store.offlineSince` then say. Never some of each. Without a stored set, what is missing is null, and
  * `store.mixed` says when it is so because two analyses were being served: a moment later, the reading may be whole.
+ * `store.updating` says that the stored set is shown for that same reason, or because the host still serves an older analysis than
+ * the stored one (`store.behind`): the network is there.
  * @returns {Promise<boolean>} whether an analysis is available
  */
 export async function loadData() {
@@ -242,13 +247,17 @@ export async function loadData() {
   const { files, mixed } = await fromNetwork();
   if (!files[0]?.value) files[0] = null; // an analysis without its first file is none
   const whole = files.every(Boolean);
-  const old = whole || !keep ? null : await storedSet();
-  if (whole && keep && typeof files[0].value.generatedAt === 'string') storeSet(files);
+  const kept = keep ? await storedSet() : null;
+  const behind = whole && Date.parse(versionOf(kept?.values[0])) > Date.parse(versionOf(files[0].value));
+  const old = !whole || behind ? kept : null;
+  if (whole && !behind && keep && typeof files[0].value.generatedAt === 'string') storeSet(files);
   const [site, matches, backtest, ledger, alerts, players] = old?.values ?? files.map((f) => f?.value ?? null);
   store.complete = whole || Boolean(old);
   store.missing = old ? [] : FILES.filter((_, i) => !files[i]);
   store.mixed = mixed && !old;
   store.offline = Boolean(old);
+  store.behind = behind;
+  store.updating = (mixed || behind) && Boolean(old);
   store.offlineSince = old?.generatedAt ?? null;
   store.site = site;
   store.backtest = backtest;

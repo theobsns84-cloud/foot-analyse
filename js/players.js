@@ -3,18 +3,19 @@
 // once per section; the watch list never shows either of them.
 
 import { store, matchHash, scorersHash } from './data.js';
-import { h, figureRow, fmt, fold, more, note, oddChip, outLink, returnWords, table, td, tdr } from './util.js';
+import { h, figureRow, fmt, fold, more, note, oddChip, outLink, parisDay, reader, returnWords, table, td, tdr } from './util.js';
 import { LEAGUE_NAMES } from './parameters.js';
 
 const LABEL = 'estimation, valeur non testée';
 /** Rows shown before « Voir les autres ». */
 const SHOWN = 10;
 const VOID_RULE = 'Le pari est remboursé si le joueur ne joue pas. S’il entre en cours de match, même quelques minutes, le pari compte.';
-const LINEUP_RULE = 'La composition n’est pas connue le matin : vérifiez que le joueur débute avant de parier.';
 
 const plural = (n, one, many = `${one}s`) => `${fmt.int(n)} ${n > 1 ? many : one}`;
 const dot = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+/** A reason of the engine, a sentence of its own, once it follows a colon. */
+const afterColon = (s) => (s.charAt(0).toLowerCase() + s.slice(1)).replace(/[.\s]+$/, '');
 const paris = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' });
 const day = (iso) => fmt.dayShort(iso.length > 10 ? paris.format(new Date(iso)) : iso).replace(/^\S+ /, ''); // « 21 déc. »
 const join = (...parts) => parts.flat().filter(Boolean).join(' · ');
@@ -43,8 +44,34 @@ const voidRule = () => texts(store.players?.facts?.voidRule)[0] ?? VOID_RULE;
 // ---------- pieces of a row --------------------------------------------------------------
 const goalsIn = (p) => (p.goals == null ? null : plural(p.goals, 'but'));
 
-/** A mark that asks for attention when Winamax does not expect him to start. */
-const lineupMark = (l) => (l ? h('span', { class: `flag${l.startsWith('titulaire') ? ' is-info' : ''}` }, l) : null);
+const flag = (text, cls = '') => h('span', { class: `flag${cls}` }, text);
+
+/** In an eleven that Winamax published, official or announced: a forecast is no news. */
+const startsForSure = (p) => p.lineupRole === 'starter' && ['officielle', 'annoncée'].includes(p.lineupCertainty);
+/** What Winamax says of him: good news for a starter of a published eleven, plain text otherwise. Older data has the words alone: as before. */
+function lineupMark(p) {
+  if (!p.lineup) return null;
+  if (p.lineupRole === undefined) return flag(p.lineup, p.lineup.startsWith('titulaire') ? ' is-info' : '');
+  return flag(p.lineup, startsForSure(p) ? ' is-good' : ' is-plain');
+}
+const suspensionMark = (p) => (p.suspension?.text && p.suspension.text !== p.excluded ? flag(p.suspension.text) : null);
+/** His place in the line-up, or why the tool does not propose him, then his suspension: one line each. */
+const standing = (p) => [p.excluded ? flag(p.excluded) : lineupMark(p), suspensionMark(p)];
+
+/** « A (cote 2,50), B (cote 3,10) : remplaçant · C (cote 4,00) : suspendu » : a reason that several players share is told once. */
+function asideNote(players) {
+  if (!players.length) return null;
+  const by = new Map();
+  for (const p of players) by.set(p.why ?? 'raison non précisée', [...(by.get(p.why ?? 'raison non précisée') ?? []), p]);
+  return note(h('b', null, 'Non proposés : '), [...by].map(([why, list]) => `${list.map((p) => `${p.name}${p.odd == null ? '' : ` (cote ${fmt.odd(p.odd)})`}`).join(', ')} : ${afterColon(why)}`).join(' · '), '.');
+}
+const proposed = (list) => (list ?? []).filter((p) => !p.excluded);
+/** The players of a team that are not proposed: those the engine names, then those it left in these lists. */
+function asideOf(named, ...lists) {
+  const out = [...(named ?? [])];
+  for (const p of lists.flatMap((l) => l ?? [])) if (p.excluded && !out.some((x) => x.name === p.name)) out.push({ name: p.name, odd: p.odd, why: p.excluded });
+  return out;
+}
 
 /**
  * The average return of a price in words, without repeating « en moyenne » on every row.
@@ -59,8 +86,10 @@ const figuresOf = (p) => ({ p: p.p, pCaption: 's’il joue', odd: p.odd, oddCapt
 
 /** The warning about a return above 1 is the same for every player: told once under the list, not on each row. */
 const isAboveOne = (n) => /^Retour estimé supérieur à 1/.test(n);
+/** An older analysis asks the reader to check: what it meant is said, not asked. */
+const ABOVE_ONE = 'Retour estimé supérieur à 1 : le plus souvent, Winamax sait quelque chose que l’outil ignore (blessure, rôle, composition). Estimation jamais testée, pas une preuve de bonne cote.';
 const aboveOne = (players) => {
-  const text = players.flatMap((p) => p.notes ?? []).find(isAboveOne) ?? (players.some((p) => p.returnPerEuro > 1) ? 'Retour estimé supérieur à 1 : estimation jamais testée, pas une preuve de bonne cote.' : null);
+  const text = players.flatMap((p) => p.notes ?? []).filter(isAboveOne).map((n) => (/vérifi/.test(n) ? ABOVE_ONE : n))[0] ?? (players.some((p) => p.returnPerEuro > 1) ? 'Retour estimé supérieur à 1 : estimation jamais testée, pas une preuve de bonne cote.' : null);
   return text ? h('p', { class: 'notice' }, h('b', null, 'Prix au-dessus de notre cote juste. '), `${dot(text)} Ce n’est pas un conseil de pari.`) : null;
 };
 const ownNotes = (p) => (p.notes ?? []).filter((n) => !isAboveOne(n));
@@ -108,7 +137,8 @@ function fullRow(p) {
   const n = p.nextMatch;
   const c = p.calibration;
   const club = n?.[n.side] ?? p.club;
-  const start = [p.pIfStarts == null ? null : `S’il débute : ${fmt.p(p.pIfStarts)}.`, p.pStart == null ? null : `Chance estimée qu’il débute : ${fmt.p(p.pStart)}.`].filter(Boolean).join(' ');
+  // The official line-up has him: his probability is already the one of a starter.
+  const start = p.lineupRole === 'starter' && p.lineupCertainty === 'officielle' ? '' : [p.pIfStarts == null ? null : `S’il débute : ${fmt.p(p.pIfStarts)}.`, p.pStart == null ? null : `Chance estimée qu’il débute : ${fmt.p(p.pStart)}.`].filter(Boolean).join(' ');
   const details = [
     p.regression ? note(p.regression) : null,
     start ? note(start) : null,
@@ -125,8 +155,8 @@ function fullRow(p) {
       h('span', null, join(club, leagueName(p.league), p.penaltyGoals > 0 ? `dont ${plural(p.penaltyGoals, 'penalty', 'penaltys')}` : null)),
       p.longRunRate == null ? null : h('span', null, `Son rythme habituel : ${fmt.num(p.longRunRate)} but par match`),
       nextLine(n) ?? h('span', null, 'Prochain match pas encore dans l’analyse'),
-      p.lineup ? h('span', null, lineupMark(p.lineup)) : null,
-      p.p == null ? h('span', null, p.reason || n ? noEstimate(p.reason ?? 'Raison non précisée') : 'Pas d’estimation sans match à venir.') : estimate(p),
+      standing(p),
+      p.excluded ? null : p.p == null ? h('span', null, p.reason || n ? noEstimate(p.reason ?? 'Raison non précisée') : 'Pas d’estimation sans match à venir.') : estimate(p),
       ownNotes(p).map((t) => h('span', { class: 'sub' }, t)),
     ],
     after: details.length ? more('Le détail', details) : null,
@@ -145,6 +175,7 @@ function watchRow(p, { finished = false } = {}) {
     lines: [
       h('span', null, join(p.club, leagueName(p.league), p.penaltyGoals > 0 ? `dont ${plural(p.penaltyGoals, 'penalty', 'penaltys')}` : null)),
       nextLine(p.nextMatch),
+      standing(p),
       !finished && b?.hitRate != null ? h('span', null, `Après un tel début, d’autres ont marqué dans ${fmt.pct(b.hitRate)} des matchs suivants`) : null,
       h('span', { class: 'sub' }, join(dated(l) ? cap(dated(l)) : null)),
       (p.notes ?? []).map((t) => h('span', { class: 'sub' }, t)),
@@ -172,7 +203,7 @@ function hotSection(r) {
       ? [
           h('p', { class: 'info' }, h('b', null, `${cap(store.players.label ?? r.label ?? LABEL)}. `), 'Le pourcentage est la chance de marquer si le joueur joue ; le chiffre à sa droite est la cote Winamax « buteur »', read ? `, relevée à partir du ${fmt.stamp(read)}` : null, '.'),
           playerList(list, fullRow),
-          aboveOne(list),
+          aboveOne(proposed(list)),
           [...new Set(leagues.flatMap((l) => l.notes ?? []))].map((n) => note(n)),
         ]
       : h('p', { class: 'card empty' }, leagues.length ? 'Aucun joueur à ce rythme en ce moment.' : 'Aucun championnat aux statistiques complètes dans cette analyse.'),
@@ -205,7 +236,7 @@ function factsBox() {
     'section',
     { class: 'section' },
     h('h2', null, 'Ce que disent les chiffres'),
-    h('ul', { class: 'card findings' }, [first, price, LINEUP_RULE, voidRule()].filter(Boolean).map((t) => h('li', null, t))),
+    h('ul', { class: 'card findings' }, [first, price, voidRule()].filter(Boolean).map((t) => h('li', null, t))),
     others.length ? more('Les autres séries mesurées', others.map((t) => note(t))) : null,
   );
 }
@@ -286,8 +317,21 @@ const matchRow = (kind, told) => (p) =>
     under: join(seasonText(p.season, kind), p.penalty?.label),
     ...figuresOf(p),
     oddCaption: null, // told above the lists
-    lines: [p.lineup ? h('span', null, lineupMark(p.lineup)) : null, estimate(p), [p.p == null && p.reason && !told.includes(p.reason) ? noEstimate(p.reason) : null, ...ownNotes(p).filter((t) => !told.includes(t))].filter(Boolean).map((t) => h('span', { class: 'sub' }, t))],
+    lines: [standing(p), estimate(p), [ownReason(p, told) && noEstimate(p.reason), ...ownNotes(p).filter((t) => !told.includes(t))].filter(Boolean).map((t) => h('span', { class: 'sub' }, t))],
   });
+
+const andList = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : names.join(''));
+/** Why a row has no estimate, when nothing above nor on the row says it. */
+const ownReason = (p, told) => (p.p == null && p.reason && p.reason !== p.suspension?.text && !told.includes(p.reason) ? p.reason : null);
+/** The reasons that several rows of a list share: told once under it, with the names. */
+function repeatedReasons(players, told) {
+  const by = new Map();
+  for (const p of players) {
+    const reason = ownReason(p, told);
+    if (reason) by.set(reason, [...(by.get(reason) ?? []), p.name]);
+  }
+  return [...by].filter(([, names]) => names.length > 1).map(([reason, names]) => ({ reason, names }));
+}
 
 /** Players that Winamax prices as short as those above, and that the tool cannot judge. */
 function unjudged(list) {
@@ -298,10 +342,71 @@ function unjudged(list) {
 
 /** `told`: what was already said above, for the match or for the team. */
 function market(list, kind, told) {
-  const reason = sharedReason(list.players);
-  return [reason && !told.includes(reason) ? note(noEstimate(reason)) : null, h('ul', { class: 'los' }, list.players.map(matchRow(kind, [...told, reason]))), unjudged(list.withoutProbability)];
+  const players = proposed(list.players);
+  const reason = sharedReason(players);
+  const above = [...told, reason];
+  const repeated = repeatedReasons(players, above);
+  return [
+    reason && !told.includes(reason) ? note(noEstimate(reason)) : null,
+    players.length ? h('ul', { class: 'los' }, players.map(matchRow(kind, [...above, ...repeated.map((r) => r.reason)]))) : null,
+    repeated.map((r) => note(`Pas d’estimation pour ${andList(r.names)} : ${dot(afterColon(r.reason))}`)),
+    unjudged(proposed(list.withoutProbability)),
+  ];
 }
 const has = (list) => list?.players?.length > 0;
+/** Someone to show in this list, or to name as not proposed. */
+const holds = (list) => has(list) || list?.notProposed?.length > 0;
+
+// ---------- the line-up of a match ---------------------------------------------------------
+const LINEUP_HINTS = { officielle: 'composition officielle', annoncée: 'composition annoncée', probable: 'composition probable', incomplète: 'composition en cours de publication' };
+const COMPLETE = ['officielle', 'annoncée', 'probable'];
+
+/** The official line-up comes out about an hour before kick-off: a reading made later than that already waited for it. */
+const OFFICIAL_MS = 60 * 60_000;
+/** « à 13:00 », or « le 26 décembre à 13:00 » when the page was read another day than today; empty when it is not known. */
+const readingTime = (iso) => (!iso ? '' : paris.format(new Date(iso)) === parisDay() ? `à ${fmt.time(iso)}` : `le ${fmt.stamp(iso)}`);
+/** Why the page has no scorer to show although Winamax offers the bet, and when: null when it does, or never did. */
+function scorerBetText(m) {
+  const { scorerBet, readAt } = m.players;
+  const why = { suspendu: 'était suspendu par Winamax', retiré: 'n’était plus sur la page de Winamax', 'non lu': 'n’a pas pu être lu sur la page de Winamax' }[scorerBet];
+  return why ? `${readAt ? `${cap(readingTime(readAt))}, le` : 'Le'} pari « Buteur » ${why} : ses cotes manquent ici.` : null;
+}
+
+/** What was read of the line-up, when, what the tool does with it, and when the official one comes. */
+function lineupText(m, teams) {
+  const b = m.players;
+  const at = b.readAt ? ` ${readingTime(b.readAt)}` : '';
+  const read = at && `, lue${at}`;
+  if (b.lineups === 'officielle') return `Composition officielle lue sur Winamax${at}. Les titulaires sont comptés comme titulaires ; les autres joueurs ne sont plus proposés.`;
+  if (b.lineups === 'annoncée') return `Composition annoncée par Winamax${read}, sans la mention « officielle ». Les joueurs hors du onze de départ ne sont plus proposés ; les probabilités ne changent pas.`;
+  // One team may be complete before the other: its players are then sorted out, and « nothing is drawn from it » would be false.
+  const ready = b.lineups === 'incomplète' ? teams.find((t) => COMPLETE.includes(b.lineupTeams?.[t.side])) : null;
+  const what = b.lineups === 'probable' ? `Composition probable selon Winamax${read} : une prévision, pas la composition officielle. Les joueurs qui n’y figurent pas ne sont pas proposés ; les probabilités ne changent pas.`
+    : ready ? `Composition en cours de publication sur Winamax${at}. Seul le onze de ${ready.club} est complet (composition ${b.lineupTeams[ready.side]}) : ses joueurs qui n’y figurent pas ne sont pas proposés. Rien n’est encore tiré de l’autre équipe.`
+      : b.lineups === 'incomplète' ? `Composition en cours de publication sur Winamax${at} : rien n’en est encore tiré.`
+        : `Aucune composition publiée par Winamax${at}. Les probabilités tiennent compte du risque que le joueur ne débute pas.`;
+  const lineups = store.site?.features?.lineups;
+  const kickoff = Date.parse(b.kickoffUtc ?? m.kickoffUtc);
+  const late = kickoff - Date.parse(b.readAt) < OFFICIAL_MS;
+  // Once the match has started, nothing will be read again.
+  const again = lineups?.refresh?.active && kickoff > reader.now();
+  // Read too long before the match, a line-up that is not out proves nothing: only the matches read in the last 45 minutes count (`late`).
+  const seen = lineups?.seen?.find((x) => x.league === m.league);
+  return [
+    what,
+    late ? 'Elle sort d’habitude environ une heure avant le coup d’envoi ; à cette lecture, elle n’était pas encore publiée.'
+      : again ? 'La composition officielle sort environ une heure avant le coup d’envoi : l’outil la relira à ce moment-là.'
+        : 'La composition officielle sort environ une heure avant le coup d’envoi ; cette analyse a été faite avant.',
+    seen?.late >= 2 && seen.before === 0 ? `Dans ce championnat, Winamax ne l’a encore jamais publiée avant le coup d’envoi sur les ${fmt.int(seen.late)} matchs lus dans les 45 dernières minutes.` : null,
+  ].filter(Boolean).join(' ');
+}
+
+/** Words of the fold and sentence. An analysis made before the tool read the line-ups does not have `lineupTeams`: nothing more than its state is said. */
+function lineupState(m, teams) {
+  const { lineups, lineupTeams } = m.players;
+  if (lineupTeams !== undefined || (lineups !== 'probable' && lineups in LINEUP_HINTS)) return { hint: LINEUP_HINTS[lineups] ?? 'composition pas encore publiée', text: lineupText(m, teams) };
+  return lineups === 'probable' ? { hint: LINEUP_HINTS.probable, text: 'Composition probable selon Winamax, non confirmée.' } : { hint: 'composition non connue', text: 'Composition non connue au moment de l’analyse.' };
+}
 
 /**
  * When the statistics were read: per club when the two pages were not read together.
@@ -322,46 +427,59 @@ export function playersFold(m) {
   const b = m.players;
   const make = (content, hint) => fold('m-players', 'Buteurs et passeurs', content, { hint });
   if (!b || b.none) return make(note(cap(dot(b?.reason ?? store.players?.reason ?? 'Pas de cotes de joueurs pour ce match dans cette analyse.'))));
-  const teams = [['home', m.home], ['away', m.away]].filter(([k]) => b[k]).map(([k, club]) => ({ ...b[k], side: k, club: b[k].club ?? club, reason: b[k].reason ?? sharedReason([...(b[k].scorers?.players ?? []), ...(b[k].assists?.players ?? [])]) }));
+  const teams = [['home', m.home], ['away', m.away]].filter(([k]) => b[k]).map(([k, club]) => ({ ...b[k], side: k, club: b[k].club ?? club, reason: b[k].reason ?? sharedReason([...proposed(b[k].scorers?.players), ...proposed(b[k].assists?.players)]), aside: asideOf(b[k].notProposed, b[k].scorers?.players, b[k].scorers?.withoutProbability) }));
   const warning = (k) => b.warnings?.find((w) => w.market === k)?.text ?? null;
-  const all = teams.flatMap((t) => [...(t.scorers?.players ?? []), ...(t.assists?.players ?? [])]);
+  const all = proposed(teams.flatMap((t) => [...(t.scorers?.players ?? []), ...(t.assists?.players ?? [])]));
   const estimated = all.some((p) => p.p != null);
   const told = [...new Set([b.oldPrice, ...sharedNotes(all)].filter(Boolean))];
   const shared = teams.length === 2 && teams[0].reason === teams[1].reason ? teams[0].reason : null;
-  const perTeam = (key, kind) => teams.filter((t) => has(t[key])).map((t) => [h('h3', null, t.club), market(t[key], kind, [...told, t.reason])]);
-  const prices = (key) => teams.filter((t) => t[key]?.length).map((t) => note(h('b', null, `${t.club} : `), t[key].map((p) => `${p.name} ${fmt.odd(p.odd)}${p.goals > 0 ? ` (${plural(p.goals, 'but')} ainsi cette saison)` : ''}`).join(', '), '.'));
+  const perTeam = (key, kind) => teams.filter((t) => holds(t[key])).map((t) => [h('h3', null, t.club), market(t[key], kind, [...told, t.reason]), asideNote(asideOf(t[key].notProposed, t[key].players, t[key].withoutProbability))]);
+  // The word alone: the kind of line-up is in the title of the fold. Once for the club when it is true of everybody named.
+  const role = (p) => p.lineup?.replace(/ \(.*/, '') ?? null;
+  const about = (p, alone) => [p.goals > 0 ? `${plural(p.goals, 'but')} ainsi cette saison` : null, alone ? role(p) : null].filter(Boolean).join(', ');
+  const names = (club, list) => {
+    const shared = list.length > 1 && role(list[0]) && list.every((p) => role(p) === role(list[0]));
+    return note(h('b', null, `${club}${shared ? `, ${role(list[0]).split(' ').map((w) => `${w}s`).join(' ')}` : ''} : `), list.map((p) => `${p.name} ${fmt.odd(p.odd)}${about(p, !shared) && ` (${about(p, !shared)})`}`).join(', '), '.');
+  };
+  const prices = (key) => teams.filter((t) => t[key]?.length).map((t) => [
+    proposed(t[key]).length ? names(t.club, proposed(t[key])) : note(h('b', null, t.club)),
+    asideNote(asideOf([], t[key])),
+  ]);
   const special = [['header', 'But de la tête'], ['freeKick', 'But sur coup franc direct']].filter(([k]) => teams.some((t) => t[k]?.length));
-  const probable = b.lineups === 'probable';
+  const lineup = lineupState(m, teams);
+  const scorerBet = scorerBetText(m);
   return make(
     [
       estimated ? h('p', { class: 'info' }, h('b', null, `${cap(b.label ?? LABEL)}. `), 'Le pourcentage est la chance de marquer si le joueur joue ; le chiffre à sa droite est la cote Winamax.') : null,
       told.length ? h('p', { class: 'notice' }, told.map(dot).join(' ')) : null,
+      scorerBet ? h('p', { class: 'notice' }, scorerBet) : null,
       shared ? note(`Pas d’estimation pour ce match. ${dot(shared)} Voici seulement les cotes les plus basses de Winamax.`) : null,
       teams.map((t) =>
         h(
           'div',
           { class: 'part' },
           h('h3', null, `Buteurs — ${t.club}`),
-          t.reason && !shared ? note(`${noEstimate(t.reason)} Voici seulement les cotes les plus basses de Winamax.`) : null,
-          has(t.scorers) ? market(t.scorers, 'goal', [...told, t.reason]) : note('Pas de cote de buteur pour cette équipe.'),
+          t.reason && !shared ? note(`${noEstimate(t.reason)}${proposed(t.scorers?.players).length ? ' Voici seulement les cotes les plus basses de Winamax.' : ''}`) : null,
+          has(t.scorers) ? market(t.scorers, 'goal', [...told, t.reason]) : t.aside.length ? null : note('Pas de cote de buteur pour cette équipe.'),
+          asideNote(t.aside),
           t.toCheck?.length ? note(`Noms à vérifier : ${t.toCheck.map((x) => `${x.name} (peut-être ${x.suggestion})`).join(', ')}.`) : null,
         ),
       ),
       aboveOne(all),
       warning('scorer') ? note(warning('scorer')) : null,
-      teams.some((t) => has(t.assists)) ? more('Passeurs', estimated && teams.some((t) => t.assists?.players?.some((p) => p.p != null)) ? note('Ici, le pourcentage est la chance de faire une passe décisive.') : null, perTeam('assists', 'assist'), warning('assist') ? note(warning('assist')) : null) : null,
+      teams.some((t) => holds(t.assists)) ? more('Passeurs', estimated && teams.some((t) => proposed(t.assists?.players).some((p) => p.p != null)) ? note('Ici, le pourcentage est la chance de faire une passe décisive.') : null, perTeam('assists', 'assist'), warning('assist') ? note(warning('assist')) : null) : null,
       special.length ? more('De la tête, sur coup franc', special.map(([k, title]) => [h('h3', null, title), warning(k) ? note(warning(k)) : null, prices(k)])) : null,
       h(
         'div',
         { class: 'part' },
         h('h3', null, 'Avant de parier'),
-        note(probable ? h('b', null, 'Composition probable selon Winamax, non confirmée. ') : null, warning(null) ?? `Composition non connue. ${LINEUP_RULE}`),
+        note(lineup.text),
         note(voidRule()),
         b.guarantee ? note(h('b', null, `${b.guarantee.name}. `), b.guarantee.note) : null,
         note(b.readAt ? `Cotes relevées le ${fmt.stamp(b.readAt)}. ` : null, b.stats ? `${dot(b.stats.attribution ?? b.stats.source ?? 'Source des statistiques non précisée')}${statsRead(teams, b.stats, teams.length > 0 && teams.every((t) => !t.asOf && b[t.side].reason))}` : null, b.goalsSource === 'page Winamax' ? ' Buts attendus de chaque équipe : ceux de la page Winamax.' : null),
       ),
     ],
-    probable ? 'composition probable' : 'composition non connue',
+    lineup.hint,
   );
 }
 
@@ -379,6 +497,13 @@ function splitNotes(rows) {
     own: (x) => ownNotes(x).filter((n) => by.get(n).length === 1).map((n) => h('span', { class: 'row-more' }, n)),
     common: [...by].filter(([, names]) => names.length > 1).map(([n, names]) => note(h('b', null, names.length === rows.length ? 'Pour tous ces joueurs : ' : `${names.join(', ')} : `), n)),
   };
+}
+
+/** His line-up on a row of the first screen; it is said when none was out. Older data has nothing to say here. */
+function rowStanding(x) {
+  const said = [lineupMark(x), suspensionMark(x)].filter(Boolean);
+  if (!said.length && x.lineupRole === null) said.push(flag('composition pas encore publiée', ' is-plain'));
+  return said.length ? h('span', { class: 'row-more' }, said) : null;
 }
 
 /** The match of a scorer, his own team in bold; the team apart when the label of the match does not hold it. */
@@ -400,6 +525,7 @@ function scorerRow(x, marks, own) {
     h('span', { class: 'row-odd' }, oddChip(x.odd), x.fairOdd == null ? null : h('small', null, `juste ${fmt.odd(x.fairOdd)}`)),
     h('span', { class: 'row-more' }, h('span', { class: 'row-match' }, ownMatch(x), ` · ${fmt.time(x.kickoffUtc)}`), s?.goals == null ? null : ` · ${seasonText(s)}`),
     h('span', { class: 'row-more' }, marks(x), x.returnPerEuro > 1 ? `${cap(perEuro(x.returnPerEuro))}.` : x.returnText),
+    rowStanding(x),
     own(x),
   );
 }
@@ -415,6 +541,7 @@ function inFormRow(x, marks, own) {
     h('span', { class: 'row-p' }, h('small', null, 'sans estimation')),
     oddChip(x.odd),
     marks(x) ? h('span', { class: 'row-more' }, marks(x)) : null,
+    rowStanding(x),
     own(x),
   );
 }
@@ -446,6 +573,15 @@ function pricedOnlyBlock(matches, marks) {
     h('h3', null, 'Cotes de buteur sans estimation'),
     note('Nous n’avons pas de statistiques de joueurs suffisantes pour ces matchs : les cotes de buteur de Winamax sont sur leur fiche, sans estimation de notre part.'),
     matchLinks(matches, marks),
+  ];
+}
+
+/** The players who had their place in one of the two lists, but for the line-up or a suspension: never left out silently. */
+function excludedBlock(players) {
+  if (!players?.length) return null;
+  return [
+    h('h3', null, 'Écartés par l’outil'),
+    h('ul', { class: 'plain' }, players.map((x) => h('li', null, h('b', null, x.name), `${x.team ? ` (${x.team})` : ''}${x.odd == null ? '' : `, cote ${fmt.odd(x.odd)}`} : ${dot(afterColon(x.why ?? 'raison non précisée'))}`))),
   ];
 }
 
@@ -485,9 +621,10 @@ export function scorersOfDay(ymd, marks) {
     inForm.length ? note('Classés par nombre de buts par match de leur club, deux par match au plus. Leurs buts et la cote Winamax, rien de plus : aucune probabilité ne dit si le prix est bon.') : null,
     inForm.length ? h('div', { class: 'card rows' }, inForm.map((x) => inFormRow(x, marks, formNotes.own))) : empty(d.reasons?.inForm ?? 'Aucun joueur à montrer ici ce jour-là.'),
     formNotes.common,
+    excludedBlock(d.excluded),
     setAsideBlock(d.setAside, marks),
-    read ? note(`Cotes relevées à partir du ${fmt.stamp(read)}.`) : null,
-    note(`${LINEUP_RULE} ${voidRule()}`),
+    read ? note(`Cotes${[...scorers, ...inForm].some((x) => x.lineupRole !== undefined) ? ' et compositions' : ''} relevées à partir du ${fmt.stamp(read)}.`) : null,
+    note(voidRule()),
   ];
 }
 

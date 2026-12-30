@@ -1,7 +1,7 @@
 // Site shell: routing on plain #names, data loading, and the link with the local engine
 // when the site is opened from the user's own computer.
 
-import { store, ui, onRerender, loadData, getStatus, clock } from './data.js';
+import { store, ui, onRerender, loadData, getStatus, clock, versionOf } from './data.js';
 import { $, h, fmt, hideTip, parisDay } from './util.js';
 import { renderHome, renderMatches } from './home.js';
 import { renderMatch } from './match.js';
@@ -65,10 +65,14 @@ function land(id) {
   return true;
 }
 
+const RELOAD = 'Rechargez la page dans quelques minutes.';
+
 /** Without network, or with files of two analyses: said first, on every page. Null when the analysis has just been received. */
 function dataNotice() {
-  if (store.mixed) return h('p', { class: 'notice' }, 'Mise à jour en cours : l’analyse affichée est incomplète pour l’instant. La page réessaie toute seule.');
-  return store.offline ? h('p', { class: 'notice offline' }, `Hors connexion. Vous voyez l’analyse du ${fmt.stamp(store.offlineSince)} : les cotes ont pu changer, vérifiez-les sur Winamax avant de valider quoi que ce soit.`) : null;
+  if (store.mixed) return h('p', { class: 'notice' }, `Mise à jour en cours : l’analyse affichée est incomplète pour l’instant. ${tries < MIXED_TRIES ? 'La page réessaie toute seule.' : RELOAD}`);
+  if (!store.offline) return null;
+  const shown = `Vous voyez l’analyse du ${fmt.stamp(store.offlineSince)} : les cotes ont pu changer, vérifiez-les sur Winamax avant de valider quoi que ce soit.`;
+  return store.updating ? h('p', { class: 'notice' }, `Mise à jour en cours. ${shown} ${RELOAD}`) : h('p', { class: 'notice offline' }, `Hors connexion. ${shown}`);
 }
 
 /** Puts or removes the notice alone: what the visitor has unfolded in the page stays open. */
@@ -86,7 +90,8 @@ function render({ keepScroll = false } = {}) {
   const focusId = keepScroll ? document.activeElement?.id : null;
   if (!keepScroll && r.fold) ui.open[r.fold] = true;
   drawnOn = parisDay();
-  const page = !store.site ? emptyState() : r.page === 'match' ? renderMatch(r.id) : PAGES[r.page]();
+  // Between two analyses, the site is not without data: the notice alone says what happens.
+  const page = !store.site ? (store.mixed && !engine?.running ? null : emptyState()) : r.page === 'match' ? renderMatch(r.id) : PAGES[r.page]();
   notice = dataNotice();
   app.replaceChildren(...[notice, page].filter(Boolean));
   for (const a of document.querySelectorAll('.nav a, .tabbar a')) {
@@ -95,6 +100,13 @@ function render({ keepScroll = false } = {}) {
   }
   if (!keepScroll) land(r.fold) || window.scrollTo(0, 0);
   else if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+}
+
+/** « · compositions relues à 19:42 », when the line-ups were read again after the analysis; the day too when it is another one. */
+function reread({ generatedAt, updatedAt }) {
+  if (!(Date.parse(updatedAt) - Date.parse(generatedAt) > 60_000)) return '';
+  const dayOf = (iso) => fmt.stamp(iso).slice(0, -fmt.time(iso).length);
+  return ` · compositions relues ${dayOf(updatedAt) === dayOf(generatedAt) ? `à ${fmt.time(updatedAt)}` : `le ${fmt.stamp(updatedAt)}`}`;
 }
 
 function renderStatus() {
@@ -110,8 +122,8 @@ function renderStatus() {
   if (engine?.lastError) statusText.textContent = engine.busy ? engine.lastError : `Échec de la dernière analyse : ${engine.lastError}`;
   else if (store.mixed) statusText.textContent = 'Mise à jour en cours…';
   else if (engine?.busy) statusText.textContent = 'Une analyse est en cours, lancée hors de cette page. Le site se mettra à jour quand elle sera terminée.';
-  else if (store.offline) statusText.textContent = `Hors connexion · analyse du ${fmt.stamp(store.offlineSince)}`;
-  else if (at) statusText.textContent = `Analyse du ${fmt.stamp(at)}${Date.now() - Date.parse(at) > 6 * 3_600_000 ? ' · cotes à revérifier' : ''}`;
+  else if (store.offline) statusText.textContent = `${store.updating ? 'Mise à jour en cours' : 'Hors connexion'} · analyse du ${fmt.stamp(store.offlineSince)}`;
+  else if (at) statusText.textContent = `Analyse du ${fmt.stamp(at)}${reread(store.site)}${Date.now() - Date.parse(at) > 6 * 3_600_000 ? ' · cotes à revérifier' : ''}`;
   else statusText.textContent = '';
 }
 
@@ -120,7 +132,7 @@ const content = () => JSON.stringify([store.site, store.matches, store.backtest,
 /** Did the last reading leave less than what was on the screen: a file that was there is missing, or an older analysis? */
 function lostGround(shown) {
   if (!shown.site) return shown.mixed && !store.mixed && !store.site; // nothing to lose, except the reason why there is nothing
-  const older = Date.parse(store.site?.generatedAt) < Date.parse(shown.site.generatedAt);
+  const older = Date.parse(versionOf(store.site)) < Date.parse(versionOf(shown.site));
   if (!store.complete) return older || store.missing.some((name) => !shown.missing.includes(name));
   // Without network, a complete stored analysis is worth more than a newer one with holes; a whole one, more than a mixed one.
   return older && (shown.complete || !(store.offline || shown.mixed));
@@ -131,13 +143,15 @@ async function reload({ keepShown = false } = {}) {
   const before = content();
   const shown = { ...store };
   await loadData();
-  const { mixed } = store;
+  const { mixed, updating } = store;
+  // The host serves an older analysis than the one already on the screen: nothing to say of it, unless the page opened on that very notice.
+  if (store.behind && shown.site && !shown.updating && versionOf(shown.site) === versionOf(store.site)) Object.assign(store, { offline: false, offlineSince: null, updating: false });
   if ((keepShown || mixed) && lostGround(shown)) {
     // Six good files of an older analysis, or files of two analyses: the network is there, only the host is late.
     const received = mixed || (store.complete && !store.offline);
     Object.assign(store, shown);
-    if (received) Object.assign(store, { offline: false, offlineSince: null });
-    else if (canStore() && !store.mixed) Object.assign(store, { offline: true, offlineSince: shown.site.generatedAt });
+    if (received) Object.assign(store, { offline: false, offlineSince: null, updating: false });
+    else if (canStore() && !store.mixed) Object.assign(store, { offline: true, offlineSince: shown.site.generatedAt, updating });
   }
   if (!store.site || content() !== before || parisDay() !== drawnOn) render({ keepScroll: true });
   else refreshNotice();

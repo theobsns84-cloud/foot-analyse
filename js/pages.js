@@ -171,11 +171,11 @@ function sourcesBlock() {
       'ul',
       null,
       item('football-data.co.uk', ' : résultats depuis 2019-20, tirs, tirs cadrés, corners, cartons, xG (saison en cours seulement), arbitres anglais et écossais, cotes moyennes et maximales du marché. Les résultats attribués sur tapis vert sont écartés.', src?.history ? ` ${fmt.int(src.history.matches)} matchs chargés, dernier résultat connu : ${fmt.day(src.history.lastResult).toLowerCase()}.` : ''),
-      item('Pages publiques de winamax.fr', ' : matchs proposés et cotes affichées de chaque marché. Lecture non officielle, sans compte, à faible cadence. L’outil lit des cotes ; il ne place aucun pari.'),
+      item('Pages publiques de winamax.fr', ' : matchs proposés, cotes affichées de chaque marché, compositions. Lecture non officielle, sans compte, à faible cadence. L’outil lit ces pages ; il ne place aucun pari.'),
       item('The Odds API', ` : résultat 1N2 chez d’autres bookmakers. ${features?.oddsFeed?.on ? 'Activée.' : 'Éteinte pour l’instant : elle demande une clé gratuite.'}`),
       item('ClubElo', ' : niveau des clubs, second avis affiché sur les matchs de coupe.'),
       item('Open-Meteo.com', ' (CC BY 4.0) : météo prévue au stade. ', h('b', null, 'Meteostat'), ' (CC BY 4.0) : météo passée, pour tester son effet.'),
-      item('Journal officiel (DILA)', ' : interdictions de déplacement de supporters prises par le ministère. ', h('b', null, 'LFP'), ' : décisions disciplinaires, à vérifier.'),
+      item('Journal officiel (DILA)', ' : interdictions de déplacement de supporters prises par le ministère. ', h('b', null, 'LFP'), ' : décisions disciplinaires de la Ligue 1 et de la Ligue 2, dont les suspensions de joueurs. ', h('b', null, 'Giudice Sportivo'), ' (legab.it) : suspensions de la Serie B.'),
       item('Désignations d’arbitres', ' : football-data.co.uk, ligue1.com, aia-figc.it et rfef.es, quand elles sont publiées.'),
       item('Fichiers ouverts transfermarkt-datasets', ' : historique des arbitres, des buts sur penalty et des buteurs (arrêté en juillet 2026).'),
       playerSources.length ? item('Statistiques de joueurs', ` : ${playerSources.map((t) => t.replace(/[\s.]+$/, '')).join(' ; ')}. Les dates de chaque championnat sont sur la page Joueurs.`) : null,
@@ -208,6 +208,18 @@ function weighing(w) {
   if (!w) return null;
   if (w.marketAlone) return p(`Aujourd’hui, la probabilité du résultat${w.goals ? ' et du « plus de 2,5 buts »' : ''} vient des cotes du marché, légèrement corrigées. Sur des matchs passés que le moteur n’avait pas vus, le modèle statistique et l’Elo n’y ajoutent rien de mesurable : leur poids est de moins de 1 %. Ils servent de contrôle, et de secours quand il n’y a pas de cote de marché.`);
   return p(`Ces sources sont pondérées selon leur justesse mesurée sur des matchs passés que le moteur n’avait pas vus. Pour le résultat : ${sharesText(w.result)}.${w.goals ? ` Pour le « plus de 2,5 buts » : ${sharesText(w.goals)}.` : ''}`);
+}
+
+/** What is read of the line-ups and of the suspensions, and what is not. */
+function availabilityItems() {
+  const { lineups, suspensions } = store.site?.features ?? {};
+  const f = lineups?.forecast;
+  const last = (s) => (!s.ok ? (s.lastDecision ? `lues en partie, dernière décision lue du ${fmt.dayMonth(s.lastDecision)}` : 'non lues') : `${s.source ? `${s.source}, ` : ''}${s.lastDecision ? `dernière décision lue du ${fmt.dayMonth(s.lastDecision)}` : 'aucune décision trouvée'}`);
+  return [
+    h('li', null, 'À chaque analyse, l’outil lit la composition que Winamax publie sur la page du match. Officielle, environ une heure avant le coup d’envoi, elle entre dans le calcul des paris sur les joueurs, pas dans celui des quatre sélections. Annoncée sans la mention « officielle », ou seulement probable, elle ne change aucune probabilité : elle retire des propositions les joueurs qui n’y figurent pas.', f?.starters ? ` Sur ${fmt.int(f.starters)} titulaires probables, ${fmt.int(f.confirmed)} l’étaient vraiment (${fmt.int(f.matches)} match${f.matches > 1 ? 's' : ''}).` : null),
+    h('li', null, 'Les suspensions sont lues dans les décisions officielles de la Serie B et de la LFP (Ligue 1, Ligue 2), et nulle part ailleurs : elles ne sont pas lues pour LaLiga, LaLiga 2, la Bundesliga ni la Belgique. ', suspensions?.length ? h('ul', { class: 'plain' }, suspensions.map((s) => h('li', null, h('b', null, s.name ?? LEAGUE_NAMES[s.league] ?? s.league), ` : ${last(s)}.`))) : 'Elles n’ont pas été lues pour cette analyse.'),
+    h('li', null, 'Les blessures ne sont lues nulle part : aucune source publique autorisée ne les donne. Seule la composition officielle révèle un absent. Pour les quatre sélections, les absences ne comptent qu’à travers les cotes du marché.'),
+  ];
 }
 
 /** #methode */
@@ -267,7 +279,7 @@ export function renderMethod() {
       p('Aucun pari sur un joueur n’entre dans ces sélections ni dans le bilan : la page ', h('a', { href: '#joueurs' }, 'Joueurs'), ' sert à repérer des noms. Ses probabilités sont des estimations, et la valeur de ces cotes n’a jamais pu être testée.'),
       p('Si rien ne remplit les critères, la case reste vide. Le site ne suggère jamais de mise.'),
       h('h3', null, 'D’autres paris du jour'),
-      p('Sous les quatre sélections, des listes montrent les autres paris les mieux classés, un seul par match, selon les mêmes règles ; leurs combinés n’ont aucun match en commun entre eux. C’est un classement du moment : il peut changer à chaque analyse, et ces paris ne sont pas enregistrés dans le bilan. La liste « Buteurs » est à part : elle ne donne nos estimations que là où nous avons assez de statistiques, de la plus forte probabilité de marquer à la plus faible.'),
+      p('Sous les quatre sélections, des listes montrent les autres paris les mieux classés, un seul par match, selon les mêmes règles ; leurs combinés n’ont aucun match en commun entre eux. C’est un classement du moment : il peut changer à chaque analyse, et ces paris ne sont pas enregistrés dans le bilan. La liste « Buteurs » est à part : elle ne donne nos estimations que là où nous avons assez de statistiques, de la plus forte probabilité de marquer à la plus faible. Un joueur absent de la composition lue sur Winamax, ou suspendu, n’y est pas proposé : il est nommé dessous, avec la raison.'),
     ),
     block(
       'Les limites à connaître',
@@ -276,7 +288,7 @@ export function renderMethod() {
         null,
         h('li', null, 'Le marché est la source la plus précise : seuls, le modèle statistique et l’Elo ne le battent pas.'),
         h('li', null, 'Les cotes Winamax contiennent une marge élevée : une valeur positive est rare, et aucune règle de pari testée n’est gagnante à la cote moyenne du marché.'),
-        h('li', null, 'Blessures et suspensions ne sont pas lues. La composition probable affichée par Winamax est montrée sur les joueurs quand elle existe, sans entrer dans les calculs. Tout cela ne compte qu’à travers les cotes du marché : vérifiez avant de parier.'),
+        availabilityItems(),
         h('li', null, 'Ne sont pas lus non plus : les arrêtés des préfets, les sanctions de l’UEFA, les changements de stade. Rien d’affiché ne veut pas dire qu’il n’y a rien.'),
         h('li', null, 'Aucune source publique n’annonce les matchs truqués à l’avance. Une cote anormale écarte le match, elle ne prouve rien.'),
         h('li', null, 'Les cotes affichées sont celles du dernier relevé. Elles bougent : vérifiez-les sur Winamax.'),

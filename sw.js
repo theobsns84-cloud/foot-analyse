@@ -56,7 +56,8 @@ async function receive(cache) {
   const giveUp = typeof AbortController === 'function' ? new AbortController() : null;
   const one = async (file) => {
     const res = await fetch(absolute(file), { cache, ...(giveUp ? { signal: giveUp.signal } : {}) });
-    if (res.status !== 200) throw new Error(`${file}: ${res.status}`);
+    // A redirect that the browser followed holds another file: stored under this name, the page would stay blank.
+    if (res.status !== 200 || res.redirected) throw new Error(`${file}: ${res.redirected ? 'redirected' : res.status}`);
     const type = res.headers.get('content-type');
     return [absolute(file), new Response(await res.arrayBuffer(), { status: 200, headers: type ? { 'content-type': type } : {} })];
   };
@@ -87,9 +88,16 @@ async function write(name, files) {
   }
 }
 
-async function keep(files) {
+/** Openings (and the installation) are numbered as they start: a shell asked for earlier may arrive after a newer one. */
+let openings = 0;
+let newest = 0; // the number of the latest one whose shell was stored
+
+/** The shell of an opening waits to become the copy, unless a later opening has already stored its own. */
+async function keep(files, opening) {
+  if (opening < newest) return;
   await caches.delete(NEXT);
   await write(NEXT, files);
+  newest = opening;
 }
 
 /** The shell that waits becomes the copy, if it was written to the end. Cut half-way, this starts again at the next opening. */
@@ -102,9 +110,10 @@ async function promote() {
 }
 
 async function install() {
+  const opening = ++openings;
   const files = await receive('reload');
   await inTurn(async () => {
-    await keep(files);
+    await keep(files, opening);
     if (!(await storedCopy(absolute('./')))) await promote(); // else a page may be opening on the former copy
   });
   await self.skipWaiting();
@@ -133,14 +142,14 @@ async function storedCopy(address) {
 }
 
 /** The page opens: which shell, for it and for everything it will ask. An address that is not stored opens the site. */
-async function openPage(request, received) {
+async function openPage(request, received, opening) {
   await inTurn(promote).catch(() => {});
   if (!(await storedCopy(absolute('./')))) return { inTime: false, answer: await fetch(request) }; // nothing to fall back on: the network, whatever it says
   let timer;
   const late = new Promise((done) => (timer = setTimeout(done, PATIENCE_MS, null)));
   const files = await Promise.race([received, late]);
   clearTimeout(timer);
-  if (files) await inTurn(() => keep(files).then(promote)).catch(() => {});
+  if (files) await inTurn(() => keep(files, opening).then(promote)).catch(() => {});
   const page = (await storedCopy(request.url)) ?? (await storedCopy(absolute('./')));
   return { inTime: Boolean(files), answer: page ?? (await fetch(request)) }; // no page left: no room was found for the copy
 }
@@ -155,12 +164,13 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(storedCopy(request.url).then((copy) => copy ?? fetch(request)));
     return;
   }
+  const opening = ++openings;
   const received = receive('no-cache').catch(() => null);
-  const opened = openPage(request, received);
+  const opened = openPage(request, received, opening);
   event.respondWith(opened.then(({ answer }) => answer));
   const kept = opened.then(async ({ inTime }) => {
     const files = inTime ? null : await received;
-    if (files) await inTurn(() => keep(files));
+    if (files) await inTurn(() => keep(files, opening));
   });
   event.waitUntil(kept.catch(() => {})); // no network, or no room left: nothing is stored
 });

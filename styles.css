@@ -155,6 +155,8 @@ details.notice { padding-block: 0; }
 .badge.off { font-weight: 400; }
 .flag { display: block; color: var(--warn); font-size: var(--t-small); font-weight: 600; }
 .flag.is-info { color: var(--ink); }
+.flag.is-good { color: var(--good); }
+.flag.is-plain { color: var(--grey); font-weight: 400; }
 .ev { color: var(--grey); font-weight: 600; white-space: nowrap; }
 .form { display: inline-flex; gap: var(--s2); color: var(--grey); font-weight: 600; }
 

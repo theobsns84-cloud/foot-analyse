@@ -63,7 +63,9 @@ const LONG_TEXT = 330;
 
 export function parametersFold() {
   const control = sourceWeights()?.marketAlone ?? false;
-  const list = (store.site?.parameters ?? []).map((p) => (control && p.use === 'probability' && MODEL_ONLY.includes(p.key) ? { ...p, use: 'model' } : p));
+  // An analysis kept by a phone since before 30/12/2026 still holds an order about the line-ups that the tool now deals with itself.
+  const said = (p) => (p.where ? { ...p, where: p.where.replace(/ ?\S+ les compositions avant de parier\./, '') } : p);
+  const list = (store.site?.parameters ?? []).map(said).map((p) => (control && p.use === 'probability' && MODEL_ONLY.includes(p.key) ? { ...p, use: 'model' } : p));
   const title = 'Tous les paramètres';
   if (!list.length) return fold('r-params', title, note('La liste des paramètres étudiés arrive avec la prochaine analyse.'));
   const order = Object.keys(USES);
